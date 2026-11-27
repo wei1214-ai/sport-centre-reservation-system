@@ -65,10 +65,15 @@ export function LoginForm({ nextPath }: { nextPath?: string }) {
         <Input
           type="email"
           autoComplete="email"
-          placeholder="you@example.com"
+          placeholder={role === "admin" ? "you@sport.com" : "you@example.com"}
           data-error={!!form.formState.errors.email}
           {...form.register("email")}
         />
+        {role === "admin" && !form.formState.errors.email ? (
+          <p className="text-[0.75rem] text-subtle">
+            Administrator accounts must use a @sport.com email.
+          </p>
+        ) : null}
       </Field>
 
       <Field label="Password" required error={form.formState.errors.password?.message}>
@@ -207,7 +212,6 @@ export function RegisterForm() {
             <RolePicker
               value={role}
               compact
-              allowAdmin={false}
               onChange={(r) => form.setValue("role", r)}
             />
           </div>
@@ -225,10 +229,15 @@ export function RegisterForm() {
               <Input
                 type="email"
                 autoComplete="email"
-                placeholder="you@example.com"
+                placeholder={role === "admin" ? "you@sport.com" : "you@example.com"}
                 data-error={!!form.formState.errors.email}
                 {...form.register("email")}
               />
+              {role === "admin" && !form.formState.errors.email ? (
+                <p className="text-[0.75rem] text-subtle">
+                  Administrator accounts must use a @sport.com email.
+                </p>
+              ) : null}
             </Field>
             <Field label="Password" required error={form.formState.errors.password?.message}>
               <PasswordInput

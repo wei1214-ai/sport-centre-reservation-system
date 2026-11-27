@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  ADMIN_EMAIL_DOMAIN,
   CLASS_DIFFICULTIES,
   CLASS_STATUSES,
   FACILITY_STATUSES,
@@ -30,11 +31,25 @@ export const passwordSchema = z
 
 export const roleSchema = z.enum(USER_ROLES);
 
-export const loginSchema = z.object({
-  email: z.string().trim().min(1, "Email is required").email("Enter a valid email"),
-  password: z.string().min(1, "Password is required"),
-  role: roleSchema,
-});
+/** True when the email belongs to the organisation's admin domain. */
+export function isAdminEmail(email: string): boolean {
+  const domain = email.trim().split("@")[1]?.toLowerCase();
+  return domain === ADMIN_EMAIL_DOMAIN;
+}
+
+/** Error attached to the email field when an admin uses a non-@sport.com address. */
+const ADMIN_EMAIL_MESSAGE = `Administrator accounts must use a @${ADMIN_EMAIL_DOMAIN} email`;
+
+export const loginSchema = z
+  .object({
+    email: z.string().trim().min(1, "Email is required").email("Enter a valid email"),
+    password: z.string().min(1, "Password is required"),
+    role: roleSchema,
+  })
+  .refine((data) => data.role !== "admin" || isAdminEmail(data.email), {
+    message: ADMIN_EMAIL_MESSAGE,
+    path: ["email"],
+  });
 
 /**
  * Malaysian numbers in national (`0…`) or international (`+60…`/`60…`) form.
@@ -114,6 +129,10 @@ export const registerSchema = z
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match",
     path: ["confirmPassword"],
+  })
+  .refine((data) => data.role !== "admin" || isAdminEmail(data.email), {
+    message: ADMIN_EMAIL_MESSAGE,
+    path: ["email"],
   });
 
 export const forgotPasswordSchema = z.object({

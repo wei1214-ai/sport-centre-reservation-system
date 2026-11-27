@@ -127,13 +127,6 @@ export async function registerAction(input: {
   }
   const values = parsed.data;
 
-  if (values.role === "admin") {
-    return {
-      ok: false,
-      error: "Administrator accounts are created by an existing administrator.",
-    };
-  }
-
   const supabase = await createSupabaseServerClient();
   const origin = await getOrigin();
 
