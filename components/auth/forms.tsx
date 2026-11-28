@@ -14,7 +14,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Field, Input, PasswordInput } from "@/components/ui/form-fields";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { GENDERS } from "@/lib/constants";
+import { ADMIN_EMAIL_DOMAIN, GENDERS } from "@/lib/constants";
 import { loginSchema, registerSchema, forgotPasswordSchema, resetPasswordSchema } from "@/lib/validators";
 import { loginAction, registerAction, forgotPasswordAction, updatePasswordAction, type AuthActionResult } from "@/lib/auth-actions";
 import type { UserRole } from "@/types/database";
@@ -65,13 +65,13 @@ export function LoginForm({ nextPath }: { nextPath?: string }) {
         <Input
           type="email"
           autoComplete="email"
-          placeholder={role === "admin" ? "you@sport.com" : "you@example.com"}
+          placeholder={role === "admin" ? `you@${ADMIN_EMAIL_DOMAIN}` : "you@example.com"}
           data-error={!!form.formState.errors.email}
           {...form.register("email")}
         />
         {role === "admin" && !form.formState.errors.email ? (
           <p className="text-[0.75rem] text-subtle">
-            Administrator accounts must use a @sport.com email.
+            Administrator accounts must use a @{ADMIN_EMAIL_DOMAIN} email.
           </p>
         ) : null}
       </Field>
@@ -229,13 +229,13 @@ export function RegisterForm() {
               <Input
                 type="email"
                 autoComplete="email"
-                placeholder={role === "admin" ? "you@sport.com" : "you@example.com"}
+                placeholder={role === "admin" ? `you@${ADMIN_EMAIL_DOMAIN}` : "you@example.com"}
                 data-error={!!form.formState.errors.email}
                 {...form.register("email")}
               />
               {role === "admin" && !form.formState.errors.email ? (
                 <p className="text-[0.75rem] text-subtle">
-                  Administrator accounts must use a @sport.com email.
+                  Administrator accounts must use a @{ADMIN_EMAIL_DOMAIN} email.
                 </p>
               ) : null}
             </Field>

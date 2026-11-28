@@ -37,7 +37,7 @@ export function isAdminEmail(email: string): boolean {
   return domain === ADMIN_EMAIL_DOMAIN;
 }
 
-/** Error attached to the email field when an admin uses a non-@sport.com address. */
+/** Error attached to the email field when an admin uses an address outside the admin domain. */
 const ADMIN_EMAIL_MESSAGE = `Administrator accounts must use a @${ADMIN_EMAIL_DOMAIN} email`;
 
 export const loginSchema = z

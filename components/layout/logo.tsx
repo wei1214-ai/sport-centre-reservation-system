@@ -50,7 +50,7 @@ export function Logo({
     >
       <LogoMark className={markClassName} />
       <span className="text-[0.95rem] font-semibold tracking-[-0.03em]">
-        SportHub
+        Unity Sportsplex
       </span>
     </Link>
   );

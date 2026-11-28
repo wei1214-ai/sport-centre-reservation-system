@@ -45,7 +45,7 @@ export const USER_ROLES = ["customer", "trainer", "admin"] as const;
  * Administrator accounts are restricted to this email domain. Both sign-in and
  * registration reject any other domain for the admin role.
  */
-export const ADMIN_EMAIL_DOMAIN = "sport.com";
+export const ADMIN_EMAIL_DOMAIN = "unitysport.com";
 
 export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
