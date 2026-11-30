@@ -61,7 +61,7 @@ export default async function CustomerHomePage() {
           {dueSoon.length === 1
             ? `The monthly fee for ${dueSoon[0].cls.title} is due ${formatDayLabel(dueSoon[0].dueDate)}.`
             : `${dueSoon.length} class fees are due soon.`}{" "}
-          <Link href="/customer/my-classes" className="font-medium underline">
+          <Link href="/customer/classes?tab=mine" className="font-medium underline">
             Pay now
           </Link>
         </div>

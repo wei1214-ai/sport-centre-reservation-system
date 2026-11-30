@@ -44,10 +44,9 @@ export type CurrentUser = {
 const NAV: Record<UserRole, NavItem[]> = {
   customer: [
     { href: "/customer", label: "Home", icon: Home, exact: true },
-    { href: "/facilities", label: "Facilities", icon: Building2 },
     { href: "/customer/bookings", label: "My bookings", icon: CalendarCheck },
+    { href: "/facilities", label: "Facility Booking", icon: Building2 },
     { href: "/customer/classes", label: "Classes", icon: Dumbbell },
-    { href: "/customer/my-classes", label: "My classes", icon: BookMarked },
     { href: "/customer/timetable", label: "Timetable", icon: CalendarRange },
     { href: "/customer/inquiries", label: "Inquiries", icon: MessageSquareText },
     { href: "/customer/attendance", label: "Attendance", icon: ClipboardCheck },

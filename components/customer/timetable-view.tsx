@@ -179,7 +179,7 @@ export function TimetableView({ items, today }: { items: TimetableEntry[]; today
               </div>
               <div className="flex justify-end pt-2">
                 <Button asChild variant="outline" size="sm">
-                  <Link href={selected.kind === "booking" ? "/customer/bookings" : "/customer/my-classes"}>
+                  <Link href={selected.kind === "booking" ? "/customer/bookings" : "/customer/classes?tab=mine"}>
                     {selected.kind === "booking" ? "Manage booking" : "Open my classes"}
                   </Link>
                 </Button>

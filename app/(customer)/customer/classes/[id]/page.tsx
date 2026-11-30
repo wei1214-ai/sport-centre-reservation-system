@@ -74,7 +74,7 @@ export default async function ClassDetailPage({ params }: { params: Promise<{ id
             </Pill>
             <p className="text-[0.85rem] text-subtle">Manage your fee and withdrawal from My classes.</p>
             <Button asChild variant="outline">
-              <Link href="/customer/my-classes">Open my classes</Link>
+              <Link href="/customer/classes?tab=mine">Open my classes</Link>
             </Button>
           </div>
         ) : (

@@ -35,7 +35,7 @@ export function EnrollPanel({
         return;
       }
       toast.success(res.message ?? "Enrolled");
-      router.push("/customer/my-classes");
+      router.push("/customer/classes?tab=mine");
       router.refresh();
     });
   };
