@@ -100,8 +100,15 @@ export function AppShell({
   const isActive = (item: NavItem) =>
     item.exact ? pathname === item.href : pathname.startsWith(item.href);
 
+  // A long menu (the customer's 8 tabs) only fits side by side on wider screens;
+  // below that width it collapses into the menu button so the page never scrolls sideways.
+  const wideNav = items.length >= 8;
+
   const desktopNav = (
-    <nav className="hidden items-center gap-2 min-[900px]:flex" aria-label={`${role} navigation`}>
+    <nav
+      className={cn("hidden items-center gap-1", wideNav ? "min-[1366px]:flex" : "min-[900px]:flex")}
+      aria-label={`${role} navigation`}
+    >
       {items.map((item) => {
         const active = isActive(item);
         return (
@@ -109,7 +116,7 @@ export function AppShell({
             key={item.href}
             href={item.href}
             className={cn(
-              "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[0.82rem] font-medium transition-colors",
+              "inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[0.8rem] font-medium transition-colors",
               active
                 ? "bg-ink text-white"
                 : "text-subtle hover:bg-ink/[0.045] hover:text-ink",
@@ -164,9 +171,11 @@ export function AppShell({
   return (
     <div className="app-canvas min-h-dvh">
       <header className="sticky top-0 z-40 border-b border-line/70 bg-[rgba(246,245,241,0.82)] backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-4 px-5 sm:h-[4.5rem] sm:px-8">
+        <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-4 px-5 sm:h-[4.5rem] sm:px-8">
           <Logo href={ROLE_HOME[role]} />
-          <div className="ml-4 hidden min-[900px]:block">{desktopNav}</div>
+          <div className={cn("ml-4 hidden", wideNav ? "min-[1366px]:block" : "min-[900px]:block")}>
+            {desktopNav}
+          </div>
 
           <div className="ml-auto flex items-center gap-2">
             <UserMenu
@@ -179,7 +188,10 @@ export function AppShell({
               aria-label="Toggle navigation"
               aria-expanded={mobileOpen}
               onClick={() => setMobileOpen((v) => !v)}
-              className="grid size-9 place-items-center rounded-full border border-line bg-white/60 text-ink transition-colors hover:bg-white min-[900px]:hidden"
+              className={cn(
+                "grid size-9 place-items-center rounded-full border border-line bg-white/60 text-ink transition-colors hover:bg-white",
+                wideNav ? "min-[1366px]:hidden" : "min-[900px]:hidden",
+              )}
             >
               {mobileOpen ? <X className="size-4.5" /> : <Menu className="size-4.5" />}
             </button>
@@ -187,13 +199,18 @@ export function AppShell({
         </div>
 
         {mobileOpen ? (
-          <div className="border-t border-line/70 bg-[rgba(246,245,241,0.97)] px-4 py-4 backdrop-blur-xl min-[900px]:hidden">
+          <div
+            className={cn(
+              "border-t border-line/70 bg-[rgba(246,245,241,0.97)] px-4 py-4 backdrop-blur-xl",
+              wideNav ? "min-[1366px]:hidden" : "min-[900px]:hidden",
+            )}
+          >
             {mobileNav}
           </div>
         ) : null}
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8 md:py-12">
+      <main className="mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 md:py-12">
         {children}
       </main>
     </div>
@@ -213,7 +230,7 @@ function UserMenu({
     <details className="group relative">
       <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-full py-1 pl-1 pr-2 transition-colors hover:bg-ink/[0.045] [&::-webkit-details-marker]:hidden">
         <InitialsAvatar name={user.initials ? user.fullName : "?"} />
-        <span className="hidden min-w-0 min-[1180px]:block">
+        <span className="hidden min-w-0 min-[1560px]:block">
           <span className="block max-w-40 truncate text-[0.8rem] font-medium leading-tight text-ink">
             {user.fullName}
           </span>

@@ -91,6 +91,12 @@ html:has([data-auth-layout]) {
   border-color: rgba(255, 255, 255, 0.75);
 }
 
+/* The page scrolls up and down only. Wide content (e.g. the timetable grid) scrolls inside its own box. */
+html,
+body {
+  overflow-x: clip;
+}
+
 body {
   background: var(--page);
   color: var(--ink);
