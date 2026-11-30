@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
+  Building2,
   Check,
   ChevronLeft,
   Clock,
@@ -13,6 +14,7 @@ import {
 import { BookingForm } from "@/components/customer/booking-form";
 import { DeleteFacilityDialog } from "@/components/facilities/delete-facility-dialog";
 import { FacilityDialog } from "@/components/facilities/facility-dialog";
+import { FacilityPhoto } from "@/components/facilities/facility-photo";
 import { FacilityStatusMenu } from "@/components/facilities/facility-status-menu";
 import { StatusPill } from "@/components/shared/status";
 import { EmptyState, PageHeader, Pill } from "@/components/ui/primitives";
@@ -101,6 +103,7 @@ export default async function FacilityDetailPage({
     openingTime: toTimeInput(facility.opening_time),
     closingTime: toTimeInput(facility.closing_time),
     status: facility.status,
+    imageUrl: facility.image_url ?? "",
   };
 
   return (
@@ -136,6 +139,29 @@ export default async function FacilityDetailPage({
           )
         }
       />
+
+      {facility.image_url ? (
+        <div className="surface relative aspect-[16/10] overflow-hidden sm:aspect-[21/9]">
+          <FacilityPhoto
+            src={facility.image_url}
+            name={facility.name}
+            type={facility.facility_type}
+            sizes="(max-width: 1024px) 100vw, 1024px"
+            priority
+          />
+        </div>
+      ) : isAdmin ? (
+        <div className="surface flex flex-col items-center justify-center gap-2 border-dashed px-6 py-10 text-center">
+          <span className="grid size-11 place-items-center rounded-2xl bg-brand-soft text-brand">
+            <Building2 className="size-5" />
+          </span>
+          <p className="text-[0.95rem] font-medium text-ink">No photo yet</p>
+          <p className="max-w-sm text-[0.8rem] leading-relaxed text-subtle">
+            Use Edit to upload a photo of this facility. It will appear here and
+            on the facility list for every account.
+          </p>
+        </div>
+      ) : null}
 
       <div
         className={

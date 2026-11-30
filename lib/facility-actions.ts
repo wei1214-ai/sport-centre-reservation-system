@@ -26,11 +26,27 @@ function isRecordId(value: string): boolean {
   return ID_RE.test(value);
 }
 
+/**
+ * Only URLs produced by our own Storage bucket are accepted. This stops a
+ * forged request from pointing the catalogue at an arbitrary external image.
+ */
+function isAllowedImageUrl(value: string | undefined): boolean {
+  const url = value?.trim();
+  if (!url) return true;
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
+  if (!base) return false;
+  return url.startsWith(`${base}/storage/v1/object/public/facility-images/`);
+}
+
 function friendlyFacilityDb(
   error: { message: string; code?: string },
   action: "created" | "saved" | "updated" | "deleted",
 ): string {
   const message = (error.message ?? "").toLowerCase();
+
+  if (error.code === "PGRST204" && /image_url/.test(message)) {
+    return "Facility photos are not set up yet. Apply supabase/migrations/20261127_facility_images.sql in Supabase, then try again.";
+  }
 
   if (
     error.code === "PGRST204" &&
@@ -105,6 +121,10 @@ function toRow(values: z.infer<typeof facilitySchema>) {
     opening_time: `${values.openingTime}:00`,
     closing_time: `${values.closingTime}:00`,
     status: values.status,
+    // Undefined leaves an existing photo untouched; "" clears it explicitly.
+    ...(values.imageUrl !== undefined
+      ? { image_url: values.imageUrl.trim() || null }
+      : {}),
   };
 }
 
@@ -118,6 +138,12 @@ export async function createFacilityAction(
   const parsed = facilitySchema.safeParse(input);
   if (!parsed.success) {
     return failure("Check the highlighted fields.", zodFieldErrors(parsed.error));
+  }
+
+  if (!isAllowedImageUrl(parsed.data.imageUrl)) {
+    return failure("That photo link is not valid. Upload the image again.", {
+      imageUrl: "Upload the photo again.",
+    });
   }
 
   const supabase = await createSupabaseServerClient();
@@ -148,6 +174,12 @@ export async function updateFacilityAction(
   const parsed = facilitySchema.safeParse(input);
   if (!parsed.success) {
     return failure("Check the highlighted fields.", zodFieldErrors(parsed.error));
+  }
+
+  if (!isAllowedImageUrl(parsed.data.imageUrl)) {
+    return failure("That photo link is not valid. Upload the image again.", {
+      imageUrl: "Upload the photo again.",
+    });
   }
 
   const supabase = await createSupabaseServerClient();

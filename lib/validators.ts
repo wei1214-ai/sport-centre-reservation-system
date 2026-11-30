@@ -356,6 +356,16 @@ export const facilitySchema = z
     openingTime: facilityTimeSchema,
     closingTime: facilityTimeSchema,
     status: z.enum(FACILITY_STATUSES, "Select a status"),
+    /**
+     * Public URL returned by the facility photo upload. Undefined means "leave
+     * the existing photo untouched"; an empty string clears it.
+     */
+    imageUrl: z
+      .string()
+      .trim()
+      .max(2048, "The photo link is too long")
+      .optional()
+      .or(z.literal("")),
   })
   .superRefine((value, ctx) => {
     if (value.openingTime >= value.closingTime) {

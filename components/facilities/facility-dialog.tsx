@@ -7,12 +7,14 @@ import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 
+import { FacilityImageField } from "@/components/facilities/facility-image-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, NativeSelect, Textarea } from "@/components/ui/form-fields";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { FACILITY_STATUSES } from "@/lib/constants";
 import { createFacilityAction, updateFacilityAction } from "@/lib/facility-actions";
+import { removeFacilityImage, uploadFacilityImage } from "@/lib/facility-image";
 import {
   facilitySchema,
   facilityTypeOptions,
@@ -44,6 +46,9 @@ export function FacilityDialog({
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
+  const [imageFile, setImageFile] = React.useState<File | null>(null);
+  const [removeImage, setRemoveImage] = React.useState(false);
+  const [imageError, setImageError] = React.useState<string | null>(null);
 
   const form = useForm<FacilityDialogValues>({
     resolver: standardSchemaResolver(facilitySchema),
@@ -58,6 +63,7 @@ export function FacilityDialog({
           openingTime: existing.openingTime,
           closingTime: existing.closingTime,
           status: existing.status,
+          imageUrl: existing.imageUrl ?? "",
         }
       : {
           name: "",
@@ -69,6 +75,7 @@ export function FacilityDialog({
           openingTime: "08:00",
           closingTime: "23:00",
           status: "available",
+          imageUrl: "",
         },
   });
 
@@ -76,24 +83,58 @@ export function FacilityDialog({
 
   const onSubmit = form.handleSubmit(async (values) => {
     setServerError(null);
+    setImageError(null);
+
+    let nextImageUrl = values.imageUrl?.trim() ?? "";
+    let uploadedUrl: string | null = null;
+
+    if (imageFile) {
+      const upload = await uploadFacilityImage(imageFile);
+      if (!upload.ok) {
+        setImageError(upload.error);
+        return;
+      }
+      uploadedUrl = upload.url;
+      nextImageUrl = upload.url;
+    } else if (removeImage) {
+      nextImageUrl = "";
+    }
+
+    const payload = { ...values, imageUrl: nextImageUrl };
     const res =
       mode === "create"
-        ? await createFacilityAction(values)
-        : await updateFacilityAction(existing!.id, values);
+        ? await createFacilityAction(payload)
+        : await updateFacilityAction(existing!.id, payload);
 
     if (!res.ok) {
+      // Never leave a freshly uploaded object behind when the save fails.
+      if (uploadedUrl) await removeFacilityImage(uploadedUrl);
       setServerError(res.error);
       if (res.fieldErrors) {
         for (const [key, message] of Object.entries(res.fieldErrors)) {
+          if (key === "imageUrl") {
+            setImageError(message);
+            continue;
+          }
           form.setError(key as keyof FacilityDialogValues, { message });
         }
       }
       return;
     }
 
+    // Replacing a photo: delete the previous object once the new URL is saved.
+    if (uploadedUrl && existing?.imageUrl && existing.imageUrl !== uploadedUrl) {
+      await removeFacilityImage(existing.imageUrl);
+    }
+
     toast.success(res.message ?? "Saved");
     setOpen(false);
-    form.reset(values);
+    // Keep the other fields after a create (existing behaviour) but never
+    // reuse the uploaded photo for the next facility.
+    form.reset(mode === "create" ? { ...values, imageUrl: "" } : payload);
+    setImageFile(null);
+    setRemoveImage(false);
+    setImageError(null);
     router.refresh();
   });
 
@@ -102,10 +143,22 @@ export function FacilityDialog({
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (!next) setServerError(null);
+        if (!next) {
+          setServerError(null);
+          setImageError(null);
+        }
       }}
     >
-      <Button onClick={() => setOpen(true)} variant={triggerVariant} size={triggerSize}>
+      <Button
+        onClick={() => {
+          setImageFile(null);
+          setRemoveImage(false);
+          setImageError(null);
+          setOpen(true);
+        }}
+        variant={triggerVariant}
+        size={triggerSize}
+      >
         {mode === "create" ? <Plus className="size-4" /> : <Pencil className="size-4" />}
         {triggerLabel}
       </Button>
@@ -113,8 +166,8 @@ export function FacilityDialog({
         title={mode === "create" ? "New facility" : `Edit · ${existing?.name}`}
         description={
           mode === "create"
-            ? "Add a bookable facility with its price, capacity and daily operating hours."
-            : "Update the facility details, price or status. Under-maintenance facilities cannot be booked."
+            ? "Add a bookable facility with its price, capacity, daily operating hours and a photo."
+            : "Update the facility details, price, photo or status. Under-maintenance facilities cannot be booked."
         }
       >
         <form onSubmit={onSubmit} className="grid gap-3.5" noValidate>
@@ -131,6 +184,30 @@ export function FacilityDialog({
               {...form.register("name")}
             />
           </Field>
+
+          <FacilityImageField
+            existingUrl={existing?.imageUrl ?? ""}
+            file={imageFile}
+            remove={removeImage}
+            error={imageError}
+            disabled={form.formState.isSubmitting}
+            onSelect={(file) => {
+              setImageFile(file);
+              setRemoveImage(false);
+              setImageError(null);
+            }}
+            onRemove={() => {
+              setImageFile(null);
+              setRemoveImage(Boolean(existing?.imageUrl));
+              setImageError(null);
+            }}
+            onRestore={() => {
+              setImageFile(null);
+              setRemoveImage(false);
+              setImageError(null);
+            }}
+            onError={setImageError}
+          />
 
           <div className="grid gap-3.5 sm:grid-cols-2">
             <Field
@@ -232,10 +309,19 @@ export function FacilityDialog({
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-1">
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setOpen(false)}
+              disabled={form.formState.isSubmitting}
+            >
               Cancel
             </Button>
-            <SubmitButton pendingLabel={mode === "create" ? "Creating…" : "Saving…"}>
+            <SubmitButton
+              pendingLabel={
+                imageFile ? "Uploading photo…" : mode === "create" ? "Creating…" : "Saving…"
+              }
+            >
               {mode === "create" ? "Create facility" : "Save changes"}
             </SubmitButton>
           </div>
