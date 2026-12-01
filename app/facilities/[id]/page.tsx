@@ -28,7 +28,6 @@ import {
   getActiveBookingEnd,
   getFacilityAvailability,
   getFacilityById,
-  getUpcomingMaintenance,
   listFacilitySchedule,
   toTimeInput,
 } from "@/lib/facilities";
@@ -77,17 +76,12 @@ export default async function FacilityDetailPage({
   const facility = await getFacilityById(supabase, id);
   if (!facility) notFound();
 
-  const [activeEnd, schedule, maintenance] = await Promise.all([
+  const [activeEnd, schedule] = await Promise.all([
     getActiveBookingEnd(supabase, facility.id),
     listFacilitySchedule(supabase, facility.id),
-    getUpcomingMaintenance(supabase, facility.id),
   ]);
 
-  const availability = getFacilityAvailability(
-    facility,
-    activeEnd,
-    maintenance?.end,
-  );
+  const availability = getFacilityAvailability(facility, activeEnd);
   const isAdmin = profile.role === "admin";
 
   // Customers can book an available facility from this page.
@@ -134,12 +128,7 @@ export default async function FacilityDetailPage({
                 triggerLabel="Edit"
                 triggerVariant="outline"
               />
-              <FacilityStatusMenu
-                facilityId={facility.id}
-                status={facility.status}
-                unavailableReason={facility.unavailable_reason}
-                maintenance={maintenance}
-              />
+              <FacilityStatusMenu facilityId={facility.id} status={facility.status} />
               <DeleteFacilityDialog
                 facilityId={facility.id}
                 facilityName={facility.name}
@@ -152,12 +141,12 @@ export default async function FacilityDetailPage({
       />
 
       {facility.image_url ? (
-        <div className="surface relative mx-auto aspect-[16/10] w-full max-w-3xl overflow-hidden sm:aspect-auto sm:h-72 lg:h-80">
+        <div className="surface relative aspect-[16/10] overflow-hidden sm:aspect-[21/9]">
           <FacilityPhoto
             src={facility.image_url}
             name={facility.name}
             type={facility.facility_type}
-            sizes="(max-width: 768px) 100vw, 768px"
+            sizes="(max-width: 1024px) 100vw, 1024px"
             priority
           />
         </div>
@@ -266,10 +255,8 @@ export default async function FacilityDetailPage({
 
           {isAdmin ? (
             <p className="rounded-2xl bg-warning-soft/60 px-4 py-3 text-[0.76rem] leading-relaxed text-warning">
-              Use Status to set an estimated maintenance timeframe or an
-              unavailability reason. Under-maintenance facilities are removed from
-              trainer scheduling and stop taking new bookings until they are marked
-              available again.
+              Setting this facility to under maintenance removes it from trainer
+              scheduling and stops new bookings until it is marked available again.
             </p>
           ) : null}
         </section>

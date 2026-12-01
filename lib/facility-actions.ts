@@ -6,9 +6,9 @@ import { z } from "zod";
 import { failure, success, type ActionResult } from "@/lib/action-result";
 import { requireRole } from "@/lib/auth";
 import { FACILITY_STATUSES } from "@/lib/constants";
-import { combineLocalDateTime, formatDayLabel, localDatePart } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { facilitySchema, zodFieldErrors } from "@/lib/validators";
+import type { FacilityStatus } from "@/types/database";
 
 /**
  * Facility management Server Actions.
@@ -20,75 +20,7 @@ import { facilitySchema, zodFieldErrors } from "@/lib/validators";
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-const statusUpdateSchema = z
-  .object({
-    status: z.enum(FACILITY_STATUSES, "Select a valid status"),
-    maintenanceStart: z.string().regex(DATE_RE, "Choose a start date").optional(),
-    maintenanceEnd: z
-      .string()
-      .regex(DATE_RE, "Choose an estimated completion date")
-      .optional(),
-    maintenanceNote: z
-      .string()
-      .trim()
-      .max(200, "Keep the note under 200 characters")
-      .optional()
-      .or(z.literal("")),
-    unavailableReason: z
-      .string()
-      .trim()
-      .max(200, "Keep the reason under 200 characters")
-      .optional()
-      .or(z.literal("")),
-  })
-  .superRefine((value, ctx) => {
-    if (value.status === "maintenance") {
-      if (!value.maintenanceStart) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["maintenanceStart"],
-          message: "Choose a start date",
-        });
-      }
-      if (!value.maintenanceEnd) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["maintenanceEnd"],
-          message: "Choose an estimated completion date",
-        });
-      }
-      if (
-        value.maintenanceStart &&
-        value.maintenanceEnd &&
-        value.maintenanceEnd < value.maintenanceStart
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["maintenanceEnd"],
-          message: "The completion date must be on or after the start date",
-        });
-      }
-      if (value.maintenanceEnd && value.maintenanceEnd < localDatePart(new Date())) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["maintenanceEnd"],
-          message: "Choose today or a later date",
-        });
-      }
-    }
-
-    if (value.status === "unavailable" && !value.unavailableReason?.trim()) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["unavailableReason"],
-        message: "Choose or enter a reason",
-      });
-    }
-  });
-
-export type FacilityStatusInput = z.input<typeof statusUpdateSchema>;
+const statusSchema = z.enum(FACILITY_STATUSES, "Select a valid status");
 
 function isRecordId(value: string): boolean {
   return ID_RE.test(value);
@@ -114,10 +46,6 @@ function friendlyFacilityDb(
 
   if (error.code === "PGRST204" && /image_url/.test(message)) {
     return "Facility photos are not set up yet. Apply supabase/migrations/20261127_facility_images.sql in Supabase, then try again.";
-  }
-
-  if (error.code === "PGRST204" && /unavailable_reason/.test(message)) {
-    return "Facility status details are not set up yet. Apply supabase/migrations/20261201_facility_status_details.sql in Supabase, then try again.";
   }
 
   if (
@@ -267,24 +195,6 @@ export async function updateFacilityAction(
   // An update that matches no row returns no error, so check explicitly.
   if (!data) return failure("Facility not found. It may have been removed.");
 
-  // Marking a facility available releases any planned maintenance window so
-  // customers can book again immediately. Best effort: a leftover window is
-  // visible in the schedule and can still be cleared from the Status dialog.
-  if (parsed.data.status === "available") {
-    const { error: releaseError } = await supabase
-      .schema("public")
-      .from("facility_maintenance")
-      .delete()
-      .eq("facility_id", facilityId)
-      .gte("end_time", new Date().toISOString());
-    if (releaseError) {
-      console.error(
-        "[facilities] maintenance window could not be released:",
-        releaseError.message,
-      );
-    }
-  }
-
   revalidateFacilityViews(facilityId);
   return success("Facility updated");
 }
@@ -293,95 +203,33 @@ export async function updateFacilityAction(
 
 export async function setFacilityStatusAction(
   facilityId: string,
-  input: FacilityStatusInput,
+  status: FacilityStatus,
 ): Promise<ActionResult> {
   await requireRole("admin");
 
   if (!isRecordId(facilityId)) return failure("Facility not found.");
 
-  const parsed = statusUpdateSchema.safeParse(input);
-  if (!parsed.success) {
-    return failure("Check the highlighted details.", zodFieldErrors(parsed.error));
-  }
+  const parsed = statusSchema.safeParse(status);
+  if (!parsed.success) return failure("Select a valid facility status.");
 
-  const { status } = parsed.data;
   const supabase = await createSupabaseServerClient();
-  const now = new Date().toISOString();
-
-  // A facility keeps one planned/active maintenance window at a time. Any
-  // status change replaces that plan; windows that already ended stay as
-  // history and keep showing in the facility schedule.
-  const { error: clearError } = await supabase
-    .schema("public")
-    .from("facility_maintenance")
-    .delete()
-    .eq("facility_id", facilityId)
-    .gte("end_time", now);
-
-  if (clearError) {
-    return failure("The maintenance schedule could not be updated. Please try again.");
-  }
-
-  let maintenanceWindowId: string | null = null;
-  let maintenanceEnd: string | null = null;
-
-  if (status === "maintenance") {
-    maintenanceEnd = combineLocalDateTime(parsed.data.maintenanceEnd!, "23:59");
-
-    const { data: window, error: windowError } = await supabase
-      .schema("public")
-      .from("facility_maintenance")
-      .insert({
-        facility_id: facilityId,
-        start_time: combineLocalDateTime(parsed.data.maintenanceStart!, "00:00"),
-        end_time: maintenanceEnd,
-        reason: parsed.data.maintenanceNote?.trim() || "Scheduled maintenance",
-      })
-      .select("id")
-      .maybeSingle();
-
-    if (windowError || !window) {
-      return failure(
-        "The maintenance timeframe could not be saved. Apply supabase/migrations/20261201_facility_status_details.sql in Supabase, then try again.",
-      );
-    }
-
-    maintenanceWindowId = window.id;
-  }
-
   const { data, error } = await supabase
     .schema("public")
     .from("facilities")
-    .update({
-      status,
-      // The reason only belongs to the unavailable state.
-      unavailable_reason:
-        status === "unavailable" ? parsed.data.unavailableReason!.trim() : null,
-      updated_at: now,
-    })
+    .update({ status: parsed.data, updated_at: new Date().toISOString() })
     .eq("id", facilityId)
     .select("id")
     .maybeSingle();
 
-  if (error || !data) {
-    // Keep the schedule consistent when the status write is rejected.
-    if (maintenanceWindowId) {
-      await supabase
-        .schema("public")
-        .from("facility_maintenance")
-        .delete()
-        .eq("id", maintenanceWindowId);
-    }
-    if (error) return failure(friendlyFacilityDb(error, "updated"));
-    return failure("Facility not found. It may have been removed.");
-  }
+  if (error) return failure(friendlyFacilityDb(error, "updated"));
+  if (!data) return failure("Facility not found. It may have been removed.");
 
   revalidateFacilityViews(facilityId);
   return success(
-    status === "available"
+    parsed.data === "available"
       ? "Facility marked available"
-      : status === "maintenance"
-        ? `Facility under maintenance until ${formatDayLabel(maintenanceEnd)}`
+      : parsed.data === "maintenance"
+        ? "Facility marked under maintenance"
         : "Facility marked unavailable",
   );
 }
