@@ -18,10 +18,13 @@ export function FacilityFilters({
   initialQuery,
   activeStatus,
   resultCount,
+  date = "",
 }: {
   initialQuery: string;
   activeStatus: string;
   resultCount: number;
+  /** Day shown in the availability timetable; kept when searching. */
+  date?: string;
 }) {
   const router = useRouter();
   const [query, setQuery] = React.useState(initialQuery);
@@ -31,6 +34,7 @@ export function FacilityFilters({
     const trimmed = nextQuery.trim();
     if (trimmed) params.set("q", trimmed);
     if (nextStatus) params.set("status", nextStatus);
+    if (date) params.set("date", date);
     const search = params.toString();
     router.push(search ? `/facilities?${search}` : "/facilities");
   }

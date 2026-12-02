@@ -3,23 +3,12 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { combineLocalDateTime, localDatePart, localTimePart } from "@/lib/format";
+import { SLOT_MINUTES, timeToMinutes } from "@/lib/slots";
 import type { BookingStatus, Database, FacilityBooking } from "@/types/database";
 
 type Client = SupabaseClient<Database>;
 
 export type BusyWindow = { start: string; end: string };
-
-/** "08:00:00" -> whole-hour window the booking grid can offer. */
-export function bookableHours(opening: string, closing: string) {
-  const toMinutes = (v: string) => {
-    const [h, m] = v.split(":").map(Number);
-    return h * 60 + (m || 0);
-  };
-  return {
-    openHour: Math.ceil(toMinutes(opening) / 60),
-    closeHour: Math.floor(toMinutes(closing) / 60),
-  };
-}
 
 /** Confirmed/completed bookings and maintenance windows touching one day. */
 export async function getFacilityBusyWindows(
@@ -194,7 +183,80 @@ export function toFacilityOption(f: {
 export function bookingSlotParts(startISO: string, endISO: string) {
   return {
     date: localDatePart(startISO),
-    startHour: Number(localTimePart(startISO).slice(0, 2)),
-    hours: Math.max(1, Math.round((new Date(endISO).getTime() - new Date(startISO).getTime()) / 3_600_000)),
+    startMin: timeToMinutes(localTimePart(startISO)),
+    durationMin: Math.max(
+      SLOT_MINUTES,
+      Math.round((new Date(endISO).getTime() - new Date(startISO).getTime()) / 60_000),
+    ),
   };
+}
+
+
+/* ----------------------- Day availability (timetable) ----------------------- */
+
+export type DaySegment = {
+  /** Minutes after midnight on the chosen day. */
+  start: number;
+  end: number;
+  kind: "booked" | "class" | "maintenance";
+};
+
+function minuteOfDay(iso: string, date: string): number {
+  const day = localDatePart(iso);
+  if (day < date) return 0;
+  if (day > date) return 24 * 60;
+  return timeToMinutes(localTimePart(iso));
+}
+
+/**
+ * Booked, class and maintenance periods of several facilities on one day,
+ * for the availability timetable. Names are never included, only the times.
+ */
+export async function getDayAvailability(
+  supabase: Client,
+  facilityIds: string[],
+  date: string,
+): Promise<{ byFacility: Record<string, DaySegment[]>; nowMin: number | null }> {
+  const byFacility: Record<string, DaySegment[]> = {};
+  facilityIds.forEach((id) => (byFacility[id] = []));
+  const nowMin = date === localDatePart(new Date()) ? timeToMinutes(localTimePart(new Date())) : null;
+  if (!facilityIds.length) return { byFacility, nowMin };
+
+  const dayStart = combineLocalDateTime(date, "00:00");
+  const dayEnd = new Date(new Date(dayStart).getTime() + 24 * 3_600_000).toISOString();
+
+  const [bookings, maintenance] = await Promise.all([
+    supabase
+      .schema("public")
+      .from("facility_bookings")
+      .select("facility_id, start_time, end_time, class_id")
+      .in("facility_id", facilityIds)
+      .in("status", ["confirmed", "completed"])
+      .lt("start_time", dayEnd)
+      .gt("end_time", dayStart),
+    supabase
+      .schema("public")
+      .from("facility_maintenance")
+      .select("facility_id, start_time, end_time")
+      .in("facility_id", facilityIds)
+      .lt("start_time", dayEnd)
+      .gt("end_time", dayStart),
+  ]);
+
+  bookings.data?.forEach((b) =>
+    byFacility[b.facility_id]?.push({
+      start: minuteOfDay(b.start_time, date),
+      end: minuteOfDay(b.end_time, date),
+      kind: b.class_id ? "class" : "booked",
+    }),
+  );
+  maintenance.data?.forEach((m) =>
+    byFacility[m.facility_id]?.push({
+      start: minuteOfDay(m.start_time, date),
+      end: minuteOfDay(m.end_time, date),
+      kind: "maintenance",
+    }),
+  );
+  Object.values(byFacility).forEach((list) => list.sort((a, b) => a.start - b.start));
+  return { byFacility, nowMin };
 }

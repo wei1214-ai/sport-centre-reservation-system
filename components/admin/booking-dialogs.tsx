@@ -16,7 +16,7 @@ import {
   adminUpdateBookingAction,
   runDailyJobsAction,
 } from "@/lib/booking-actions";
-import { MAX_BOOKING_HOURS } from "@/lib/constants";
+import { MAX_BOOKING_MINUTES } from "@/lib/slots";
 
 function ErrorBox({ message }: { message: string | null }) {
   return message ? (
@@ -41,19 +41,19 @@ export function WalkInBookingDialog({
   const [slot, setSlot] = React.useState<SlotValue>({
     facilityId: facilities[0]?.id ?? "",
     date: today,
-    startHour: null,
-    hours: 1,
+    startMin: null,
+    durationMin: 60,
   });
 
   async function submit() {
-    if (slot.startHour === null) return setError("Choose a start time.");
+    if (slot.startMin === null) return setError("Choose a start time.");
     setBusy(true);
     setError(null);
     const res = await adminCreateWalkInBookingAction({
       facilityId: slot.facilityId,
       date: slot.date,
-      startHour: slot.startHour,
-      hours: slot.hours,
+      startMin: slot.startMin,
+      durationMin: slot.durationMin,
       name,
       phone,
     });
@@ -63,7 +63,7 @@ export function WalkInBookingDialog({
     setOpen(false);
     setName("");
     setPhone("");
-    setSlot({ ...slot, startHour: null });
+    setSlot({ ...slot, startMin: null });
     router.refresh();
   }
 
@@ -93,13 +93,13 @@ export function WalkInBookingDialog({
               value={slot}
               onChange={setSlot}
               minDate={today}
-              maxHours={MAX_BOOKING_HOURS}
+              maxMinutes={MAX_BOOKING_MINUTES}
             />
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
                 Close
               </Button>
-              <Button onClick={submit} disabled={busy || slot.startHour === null}>
+              <Button onClick={submit} disabled={busy || slot.startMin === null}>
                 {busy ? "Saving…" : "Create booking"}
               </Button>
             </div>
@@ -122,7 +122,7 @@ export function AdminBookingActions({
   bookingId: string;
   label: string;
   facilities: FacilityOption[];
-  initial: { facilityId: string; date: string; hours: number };
+  initial: { facilityId: string; date: string; durationMin: number };
   today: string;
   editable: boolean;
 }) {
@@ -131,18 +131,18 @@ export function AdminBookingActions({
   const [cancelOpen, setCancelOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [slot, setSlot] = React.useState<SlotValue>({ ...initial, startHour: null });
+  const [slot, setSlot] = React.useState<SlotValue>({ ...initial, startMin: null });
 
   async function save() {
-    if (slot.startHour === null) return;
+    if (slot.startMin === null) return;
     setBusy(true);
     setError(null);
     const res = await adminUpdateBookingAction({
       bookingId,
       facilityId: slot.facilityId,
       date: slot.date,
-      startHour: slot.startHour,
-      hours: slot.hours,
+      startMin: slot.startMin,
+      durationMin: slot.durationMin,
     });
     setBusy(false);
     if (!res.ok) return setError(res.error);
@@ -191,14 +191,14 @@ export function AdminBookingActions({
               value={slot}
               onChange={setSlot}
               minDate={today}
-              maxHours={MAX_BOOKING_HOURS}
+              maxMinutes={MAX_BOOKING_MINUTES}
               excludeBookingId={bookingId}
             />
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setEditOpen(false)} disabled={busy}>
                 Close
               </Button>
-              <Button onClick={save} disabled={busy || slot.startHour === null}>
+              <Button onClick={save} disabled={busy || slot.startMin === null}>
                 {busy ? "Saving…" : "Save changes"}
               </Button>
             </div>

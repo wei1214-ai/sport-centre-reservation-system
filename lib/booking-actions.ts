@@ -6,22 +6,38 @@ import { z } from "zod";
 
 import { failure, success, type ActionResult } from "@/lib/action-result";
 import { requireActiveProfile, requireRole } from "@/lib/auth";
-import { bookableHours, getFacilityBusyWindows, type BusyWindow } from "@/lib/booking";
-import { MAX_BOOKING_HOURS, PAYMENT_METHODS } from "@/lib/constants";
+import { getFacilityBusyWindows, type BusyWindow } from "@/lib/booking";
+import { PAYMENT_METHODS } from "@/lib/constants";
 import { combineLocalDateTime } from "@/lib/format";
 import { callRpc } from "@/lib/rpc";
+import {
+  MAX_BOOKING_MINUTES,
+  MIN_BOOKING_MINUTES,
+  SLOT_MINUTES,
+  minutesToTime,
+  windowMinutes,
+} from "@/lib/slots";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 
 type Client = SupabaseClient<Database>;
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
 const slotShape = {
   facilityId: z.string().min(1, "Select a facility"),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
-  startHour: z.number().int().min(0).max(23),
-  hours: z.number().int().min(1).max(MAX_BOOKING_HOURS),
+  // Minutes after midnight (e.g. 510 = 08:30); bookings run in 30-minute steps.
+  startMin: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 60 - SLOT_MINUTES)
+    .refine((v) => v % SLOT_MINUTES === 0, "Start time must be on the hour or half hour"),
+  durationMin: z
+    .number()
+    .int()
+    .min(MIN_BOOKING_MINUTES)
+    .max(MAX_BOOKING_MINUTES)
+    .refine((v) => v % SLOT_MINUTES === 0, "Duration must be in 30-minute steps"),
 };
 
 const bookingSchema = z.object({
@@ -40,7 +56,7 @@ async function simulatePayment(): Promise<{ ok: boolean; reference: string }> {
 /** Facility must be bookable, the slot inside its hours, in the future, and free. */
 async function validateSlot(
   supabase: Client,
-  slot: { facilityId: string; date: string; startHour: number; hours: number },
+  slot: { facilityId: string; date: string; startMin: number; durationMin: number },
   excludeBookingId?: string,
 ): Promise<
   | { ok: false; error: string }
@@ -57,14 +73,13 @@ async function validateSlot(
     return { ok: false, error: "That facility is not available for booking." };
   }
 
-  const { openHour, closeHour } = bookableHours(facility.opening_time, facility.closing_time);
-  const endHour = slot.startHour + slot.hours;
-  if (slot.startHour < openHour || endHour > closeHour) {
+  const { openMin, closeMin } = windowMinutes(facility.opening_time, facility.closing_time);
+  if (slot.startMin < openMin || slot.startMin + slot.durationMin > closeMin) {
     return { ok: false, error: "The booking must be within the facility's operating hours." };
   }
 
-  const startISO = combineLocalDateTime(slot.date, `${pad(slot.startHour)}:00`);
-  const endISO = combineLocalDateTime(slot.date, `${pad(endHour)}:00`);
+  const startISO = combineLocalDateTime(slot.date, minutesToTime(slot.startMin));
+  const endISO = new Date(new Date(startISO).getTime() + slot.durationMin * 60_000).toISOString();
   if (new Date(startISO).getTime() < Date.now()) {
     return { ok: false, error: "The booking start time must be in the future." };
   }
@@ -95,7 +110,7 @@ async function validateSlot(
     ok: true,
     startISO,
     endISO,
-    total: Math.round(facility.hourly_rate * slot.hours * 100) / 100,
+    total: Math.round(facility.hourly_rate * (slot.durationMin / 60) * 100) / 100,
   };
 }
 
@@ -210,7 +225,7 @@ export async function cancelBookingAction(bookingId: string): Promise<ActionResu
 const rescheduleSchema = z.object({
   bookingId: z.string().min(1),
   date: slotShape.date,
-  startHour: slotShape.startHour,
+  startMin: slotShape.startMin,
 });
 
 /** F5.6 / F5.8 - move an upcoming booking to another free slot (same facility, same length). */
@@ -236,12 +251,12 @@ export async function rescheduleBookingAction(
     return failure("Only upcoming confirmed bookings can be rescheduled.");
   }
 
-  const hours = Math.round(
-    (new Date(booking.end_time).getTime() - new Date(booking.start_time).getTime()) / 3_600_000,
+  const durationMin = Math.round(
+    (new Date(booking.end_time).getTime() - new Date(booking.start_time).getTime()) / 60_000,
   );
   const checked = await validateSlot(
     supabase,
-    { facilityId: booking.facility_id, date: parsed.data.date, startHour: parsed.data.startHour, hours },
+    { facilityId: booking.facility_id, date: parsed.data.date, startMin: parsed.data.startMin, durationMin },
     booking.id,
   );
   if (!checked.ok) return failure(checked.error);

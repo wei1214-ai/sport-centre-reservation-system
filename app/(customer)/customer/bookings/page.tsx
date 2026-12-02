@@ -121,8 +121,7 @@ export default async function MyBookingsPage({
                     bookingId={b.id}
                     facility={facility}
                     date={parts.date}
-                    startHour={parts.startHour}
-                    hours={parts.hours}
+                    durationMin={parts.durationMin}
                     minDate={today}
                     label={label}
                   />

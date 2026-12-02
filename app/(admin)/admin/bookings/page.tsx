@@ -127,7 +127,7 @@ export default async function AdminBookingsPage({
                   bookingId={b.id}
                   label={`${b.facilityName}, ${formatDayLabel(b.start_time)} ${formatTimeOnly(b.start_time)}`}
                   facilities={options}
-                  initial={{ facilityId: b.facility_id, date: parts.date, hours: parts.hours }}
+                  initial={{ facilityId: b.facility_id, date: parts.date, durationMin: parts.durationMin }}
                   today={today}
                   editable={editable}
                 />

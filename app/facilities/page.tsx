@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { Building2, CalendarClock, SearchX, Wrench } from "lucide-react";
 
+import { AvailabilityTimeline } from "@/components/facilities/availability-timeline";
 import { FacilityCard } from "@/components/facilities/facility-card";
 import { FacilityDialog } from "@/components/facilities/facility-dialog";
 import { FacilityFilters } from "@/components/facilities/facility-filters";
 import { Button } from "@/components/ui/button";
 import { EmptyState, PageHeader, Pill, StatBlock } from "@/components/ui/primitives";
 import { requireActiveProfile } from "@/lib/auth";
+import { getDayAvailability, todayLocal } from "@/lib/booking";
 import {
   getActiveBookingEnds,
   getFacilityAvailability,
@@ -17,7 +19,11 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Facilities" };
 
-type SearchParams = Promise<{ q?: string | string[]; status?: string | string[] }>;
+type SearchParams = Promise<{
+  q?: string | string[];
+  status?: string | string[];
+  date?: string | string[];
+}>;
 
 function single(value?: string | string[]): string {
   return typeof value === "string" ? value : "";
@@ -34,6 +40,11 @@ export default async function FacilitiesPage({
   const rawStatus = single(params.status);
   const status = normalizeFacilityStatus(rawStatus) ?? "";
   const supabase = await createSupabaseServerClient();
+
+  // Day shown in the availability timetable (never earlier than today).
+  const today = todayLocal();
+  const rawDate = single(params.date);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) && rawDate > today ? rawDate : today;
 
   const [filtered, all, activeEnds] = await Promise.all([
     listFacilities(supabase, { query, status }),
@@ -54,6 +65,11 @@ export default async function FacilitiesPage({
   ).length;
 
   const failed = filtered.failed || all.failed;
+  const day = await getDayAvailability(
+    supabase,
+    filtered.facilities.map((f) => f.id),
+    date,
+  );
 
   return (
     <div className="grid gap-7">
@@ -91,8 +107,21 @@ export default async function FacilitiesPage({
         />
       </div>
 
+      {filtered.facilities.length ? (
+        <AvailabilityTimeline
+          facilities={filtered.facilities}
+          date={date}
+          today={today}
+          byFacility={day.byFacility}
+          nowMin={day.nowMin}
+          query={query}
+          status={status}
+        />
+      ) : null}
+
       <FacilityFilters
         key={`${query}|${status}`}
+        date={date === today ? "" : date}
         initialQuery={query}
         activeStatus={status}
         resultCount={filtered.facilities.length}

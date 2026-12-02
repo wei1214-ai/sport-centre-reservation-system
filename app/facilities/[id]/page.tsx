@@ -19,8 +19,7 @@ import { FacilityStatusMenu } from "@/components/facilities/facility-status-menu
 import { StatusPill } from "@/components/shared/status";
 import { EmptyState, PageHeader, Pill } from "@/components/ui/primitives";
 import { requireActiveProfile } from "@/lib/auth";
-import { bookableHours, getFacilityBusyWindows } from "@/lib/booking";
-import { MAX_BOOKING_HOURS } from "@/lib/constants";
+import { toFacilityOption } from "@/lib/booking";
 import { localDatePart } from "@/lib/format";
 import {
   formatOperatingHours,
@@ -89,8 +88,6 @@ export default async function FacilityDetailPage({
   const today = localDatePart(new Date());
   const bookingDate =
     dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) && dateParam >= today ? dateParam : today;
-  const busy = canBook ? await getFacilityBusyWindows(supabase, facility.id, bookingDate) : [];
-  const { openHour, closeHour } = bookableHours(facility.opening_time, facility.closing_time);
 
   const editable = {
     id: facility.id,
@@ -197,14 +194,9 @@ export default async function FacilityDetailPage({
           <div className="max-w-xl">
             <BookingForm
               key={bookingDate}
-              facilityId={facility.id}
-              hourlyRate={facility.hourly_rate}
+              facility={toFacilityOption(facility)}
               date={bookingDate}
               minDate={today}
-              busy={busy}
-              openHour={openHour}
-              closeHour={closeHour}
-              maxHours={MAX_BOOKING_HOURS}
             />
           </div>
         </section>

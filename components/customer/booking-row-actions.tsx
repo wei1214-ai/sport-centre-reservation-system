@@ -14,16 +14,14 @@ export function BookingRowActions({
   bookingId,
   facility,
   date,
-  startHour,
-  hours,
+  durationMin,
   minDate,
   label,
 }: {
   bookingId: string;
   facility: FacilityOption;
   date: string;
-  startHour: number;
-  hours: number;
+  durationMin: number;
   minDate: string;
   label: string;
 }) {
@@ -35,8 +33,8 @@ export function BookingRowActions({
   const [slot, setSlot] = React.useState<SlotValue>({
     facilityId: facility.id,
     date,
-    startHour: null,
-    hours,
+    startMin: null,
+    durationMin,
   });
 
   async function cancel() {
@@ -50,13 +48,13 @@ export function BookingRowActions({
   }
 
   async function move() {
-    if (slot.startHour === null) return;
+    if (slot.startMin === null) return;
     setBusy(true);
     setError(null);
     const res = await rescheduleBookingAction({
       bookingId,
       date: slot.date,
-      startHour: slot.startHour,
+      startMin: slot.startMin,
     });
     setBusy(false);
     if (!res.ok) return setError(res.error);
@@ -105,16 +103,16 @@ export function BookingRowActions({
               value={slot}
               onChange={setSlot}
               minDate={minDate}
-              maxHours={hours}
+              maxMinutes={durationMin}
               lockFacility
-              lockHours
+              lockDuration
               excludeBookingId={bookingId}
             />
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => setMoveOpen(false)} disabled={busy}>
                 Close
               </Button>
-              <Button onClick={move} disabled={busy || slot.startHour === null}>
+              <Button onClick={move} disabled={busy || slot.startMin === null}>
                 {busy ? "Saving…" : "Confirm new time"}
               </Button>
             </div>

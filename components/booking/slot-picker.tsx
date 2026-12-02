@@ -6,6 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, NativeSelect } from "@/components/ui/form-fields";
 import { getBusyWindowsAction } from "@/lib/booking-actions";
 import { combineLocalDateTime } from "@/lib/format";
+import {
+  SLOT_MINUTES,
+  durationLabel,
+  durationOptions,
+  minutesToTime,
+  windowMinutes,
+} from "@/lib/slots";
 import { cn } from "@/lib/utils";
 
 export type FacilityOption = {
@@ -13,55 +20,51 @@ export type FacilityOption = {
   name: string;
   hourlyRate: number;
   opening: string; // "08:00:00"
-  closing: string; // "22:00:00"
+  closing: string; // "23:00:00"
 };
 
 export type SlotValue = {
   facilityId: string;
   date: string;
-  startHour: number | null;
-  hours: number;
+  /** Minutes after midnight (510 = 08:30); null until a start time is chosen. */
+  startMin: number | null;
+  durationMin: number;
 };
 
 type Busy = { start: string; end: string };
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-function hoursWindow(f: FacilityOption | undefined) {
-  if (!f) return { openHour: 8, closeHour: 22 };
-  const toMin = (v: string) => {
-    const [h, m] = v.split(":").map(Number);
-    return h * 60 + (m || 0);
-  };
-  return { openHour: Math.ceil(toMin(f.opening) / 60), closeHour: Math.floor(toMin(f.closing) / 60) };
-}
-
 /**
- * Facility + date + start-hour + duration chooser with live availability.
- * Used for rescheduling, walk-in bookings and administrator edits.
+ * Facility + date + start time + duration chooser with live availability.
+ * Times are in 30-minute steps. Used for new bookings, rescheduling,
+ * walk-in bookings and administrator edits.
  */
 export function SlotPicker({
   facilities,
   value,
   onChange,
   minDate,
-  maxHours,
+  maxMinutes,
   lockFacility,
-  lockHours,
+  lockDuration,
   excludeBookingId,
+  refreshKey = 0,
 }: {
   facilities: FacilityOption[];
   value: SlotValue;
   onChange: (next: SlotValue) => void;
   minDate: string;
-  maxHours: number;
+  maxMinutes: number;
   lockFacility?: boolean;
-  lockHours?: boolean;
+  lockDuration?: boolean;
   excludeBookingId?: string;
+  /** Change this number to reload availability (e.g. after a booking is made). */
+  refreshKey?: number;
 }) {
   const facility = facilities.find((f) => f.id === value.facilityId);
-  const { openHour, closeHour } = hoursWindow(facility);
-  const key = `${value.facilityId}|${value.date}`;
+  const { openMin, closeMin } = facility
+    ? windowMinutes(facility.opening, facility.closing)
+    : { openMin: 8 * 60, closeMin: 22 * 60 };
+  const key = `${value.facilityId}|${value.date}|${refreshKey}`;
   const [loaded, setLoaded] = React.useState<{ key: string; busy: Busy[] } | null>(null);
   const [now] = React.useState(() => Date.now());
 
@@ -83,22 +86,27 @@ export function SlotPicker({
   const loading = loaded?.key !== key;
   const busy = loading || !loaded ? [] : loaded.busy;
 
-  const isTaken = (hour: number) => {
-    const s = new Date(combineLocalDateTime(value.date, `${pad(hour)}:00`)).getTime();
-    const e = new Date(combineLocalDateTime(value.date, `${pad(hour + 1)}:00`)).getTime();
+  /** A 30-minute cell is taken if it is in the past or overlaps a busy period. */
+  const isTaken = (cellStart: number) => {
+    const s = new Date(combineLocalDateTime(value.date, minutesToTime(cellStart))).getTime();
+    const e = s + SLOT_MINUTES * 60_000;
     if (s < now) return true;
     return busy.some((b) => new Date(b.start).getTime() < e && new Date(b.end).getTime() > s);
   };
 
+  const cells = Array.from(
+    { length: Math.max(Math.floor((closeMin - openMin) / SLOT_MINUTES), 0) },
+    (_, i) => openMin + i * SLOT_MINUTES,
+  );
+
   const rangeFree =
-    value.startHour !== null &&
-    value.startHour + value.hours <= closeHour &&
-    Array.from({ length: value.hours }, (_, i) => (value.startHour as number) + i).every(
-      (h) => !isTaken(h),
+    value.startMin !== null &&
+    value.startMin + value.durationMin <= closeMin &&
+    Array.from({ length: value.durationMin / SLOT_MINUTES }, (_, i) => (value.startMin as number) + i * SLOT_MINUTES).every(
+      (m) => !isTaken(m),
     );
 
-  const hourList = Array.from({ length: Math.max(closeHour - openHour, 0) }, (_, i) => openHour + i);
-  const total = (facility?.hourlyRate ?? 0) * value.hours;
+  const total = ((facility?.hourlyRate ?? 0) * value.durationMin) / 60;
 
   return (
     <div className="grid gap-4">
@@ -107,9 +115,7 @@ export function SlotPicker({
           <Field label="Facility">
             <NativeSelect
               value={value.facilityId}
-              onChange={(e) =>
-                onChange({ ...value, facilityId: e.target.value, startHour: null })
-              }
+              onChange={(e) => onChange({ ...value, facilityId: e.target.value, startMin: null })}
             >
               {facilities.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -125,19 +131,19 @@ export function SlotPicker({
             min={minDate}
             value={value.date}
             onChange={(e) =>
-              e.target.value && onChange({ ...value, date: e.target.value, startHour: null })
+              e.target.value && onChange({ ...value, date: e.target.value, startMin: null })
             }
           />
         </Field>
-        {!lockHours ? (
+        {!lockDuration ? (
           <Field label="Duration">
             <NativeSelect
-              value={value.hours}
-              onChange={(e) => onChange({ ...value, hours: Number(e.target.value) })}
+              value={value.durationMin}
+              onChange={(e) => onChange({ ...value, durationMin: Number(e.target.value) })}
             >
-              {Array.from({ length: maxHours }, (_, i) => i + 1).map((n) => (
-                <option key={n} value={n}>
-                  {n} hour{n > 1 ? "s" : ""}
+              {durationOptions(maxMinutes).map((m) => (
+                <option key={m} value={m}>
+                  {durationLabel(m)}
                 </option>
               ))}
             </NativeSelect>
@@ -147,39 +153,41 @@ export function SlotPicker({
 
       <div className="grid gap-2">
         <p className="text-[0.8rem] font-medium text-ink">
-          Start time{lockHours ? ` (${value.hours} hour${value.hours > 1 ? "s" : ""})` : ""}
+          Start time{lockDuration ? ` (${durationLabel(value.durationMin)})` : ""}
         </p>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {hourList.map((h) => {
-            const taken = loading || isTaken(h);
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+          {cells.map((m) => {
+            const taken = loading || isTaken(m);
             return (
               <Button
-                key={h}
+                key={m}
                 type="button"
                 size="sm"
-                variant={value.startHour === h ? "brand" : "outline"}
+                variant={value.startMin === m ? "brand" : "outline"}
                 disabled={taken}
-                className={cn(taken && !loading && "line-through")}
-                onClick={() => onChange({ ...value, startHour: h })}
+                className={cn("px-0", taken && !loading && "line-through")}
+                onClick={() => onChange({ ...value, startMin: m })}
               >
-                {pad(h)}:00
+                {minutesToTime(m)}
               </Button>
             );
           })}
         </div>
         <p className="text-[0.75rem] text-subtle">
-          {loading ? "Checking availability…" : "Struck-through times are booked, in maintenance or past."}
+          {loading
+            ? "Checking availability…"
+            : "Pick a start time. Struck-through times are booked, in maintenance or past."}
         </p>
-        {value.startHour !== null && !rangeFree && !loading ? (
+        {value.startMin !== null && !rangeFree && !loading ? (
           <p className="text-[0.75rem] font-medium text-danger">
-            That start time is not free for the whole duration. Pick another time or duration.
+            That start time is not free for the whole duration. Pick another time or a shorter duration.
           </p>
         ) : null}
       </div>
 
       <p className="text-[0.85rem] text-ink">
-        {value.startHour !== null && rangeFree
-          ? `${pad(value.startHour)}:00 – ${pad(value.startHour + value.hours)}:00 · `
+        {value.startMin !== null && rangeFree
+          ? `${minutesToTime(value.startMin)} – ${minutesToTime(value.startMin + value.durationMin)} · `
           : ""}
         <span className="font-medium">RM {total.toFixed(2)}</span>
       </p>
