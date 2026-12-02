@@ -26,7 +26,7 @@ export type AuthActionResult =
  * the UI has to explain it clearly.
  */
 const EMAIL_TAKEN_MESSAGE =
-  "This email is already registered. Sign in instead, or reset your password if you have forgotten it. If you deleted this account and want to reuse the email, please contact an administrator.";
+  "This email is already registered. Sign in or reset your password.";
 
 function friendlyAuthError(message: string): string {
   if (/Invalid login credentials/i.test(message)) {
@@ -64,7 +64,7 @@ export async function loginAction(input: {
   }
 
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.auth.signInWithPassword({
+  const { data: signIn, error } = await supabase.auth.signInWithPassword({
     email: parsed.data.email,
     password: parsed.data.password,
   });
@@ -73,9 +73,9 @@ export async function loginAction(input: {
     return { ok: false, error: friendlyAuthError(error.message) };
   }
 
-  // Verify the profile exists and belongs to a role account.
-  const { data: user } = await supabase.auth.getUser();
-  if (!user.user) {
+  // Verify the profile exists and belongs to a role account. `signInWithPassword`
+  // already returns the authenticated user, so no extra network round-trip.
+  if (!signIn.user) {
     return { ok: false, error: "Session could not be established. Please try again." };
   }
 
@@ -83,7 +83,7 @@ export async function loginAction(input: {
     .schema("public")
     .from("user_profiles")
     .select("id, role, is_active")
-    .eq("auth_user_id", user.user.id)
+    .eq("auth_user_id", signIn.user.id)
     .maybeSingle();
 
   if (!profile) {
