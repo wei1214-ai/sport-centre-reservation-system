@@ -52,7 +52,10 @@ export function RolePicker({
   if (compact) {
     return (
       <div
-        className="grid grid-cols-3 gap-1 rounded-full bg-[#eeece6] p-1"
+        className={cn(
+          "grid gap-1 rounded-full bg-[#eeece6] p-1",
+          allowAdmin ? "grid-cols-3" : "grid-cols-2",
+        )}
         role="radiogroup"
         aria-label="Account role"
       >

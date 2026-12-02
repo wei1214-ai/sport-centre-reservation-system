@@ -11,7 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, PasswordInput } from "@/components/ui/form-fields";
 import { ADMIN_EMAIL_DOMAIN } from "@/lib/constants";
 import { loginSchema, forgotPasswordSchema, resetPasswordSchema } from "@/lib/validators";
-import { loginAction, forgotPasswordAction, updatePasswordAction, type AuthActionResult } from "@/lib/auth-actions";
+import {
+  loginAction,
+  forgotPasswordAction,
+  updatePasswordAction,
+  resendVerificationAction,
+  type AuthActionResult,
+} from "@/lib/auth-actions";
 import type { UserRole } from "@/types/database";
 
 /* --------------------------------- Login ---------------------------------- */
@@ -24,6 +30,10 @@ type LoginValues = {
 
 export function LoginForm({ nextPath }: { nextPath?: string }) {
   const [result, setResult] = React.useState<AuthActionResult | null>(null);
+  const [resend, setResend] = React.useState<{
+    status: "idle" | "sending" | "sent" | "error";
+    message?: string;
+  }>({ status: "idle" });
 
   const form = useForm<LoginValues>({
     resolver: standardSchemaResolver(loginSchema),
@@ -37,17 +47,68 @@ export function LoginForm({ nextPath }: { nextPath?: string }) {
 
   const onSubmit = form.handleSubmit(async (values) => {
     setResult(null);
+    setResend({ status: "idle" });
     const res = await loginAction({ ...values, role: values.role });
     if (res.ok) return;
     setResult(res);
   });
+
+  const handleResend = async () => {
+    if (!result || result.ok) return;
+    const email = result.email ?? form.getValues("email");
+    setResend({ status: "sending" });
+    const res = await resendVerificationAction({ email });
+    setResend(
+      res.ok
+        ? { status: "sent", message: res.message }
+        : { status: "error", message: res.error },
+    );
+  };
 
   return (
     <form onSubmit={onSubmit} className="grid gap-4" noValidate>
       {result && !result.ok ? (
         <div className="flex items-start gap-2 rounded-2xl bg-danger-soft px-3.5 py-3 text-[0.82rem] text-danger">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <span>{result.error}</span>
+          <div className="grid gap-2">
+            <span>{result.error}</span>
+            {result.unverified ? (
+              <>
+                <Button
+                  type="button"
+                  variant="subtle"
+                  size="sm"
+                  className="justify-self-start"
+                  onClick={handleResend}
+                  disabled={
+                    resend.status === "sending" || resend.status === "sent"
+                  }
+                >
+                  {resend.status === "sending" ? (
+                    <>
+                      <Loader2 className="size-3.5 animate-spin" />
+                      Sending…
+                    </>
+                  ) : resend.status === "sent" ? (
+                    "Verification email sent"
+                  ) : (
+                    "Resend verification email"
+                  )}
+                </Button>
+                {resend.message ? (
+                  <span
+                    className={
+                      resend.status === "error"
+                        ? "text-danger"
+                        : "text-success"
+                    }
+                  >
+                    {resend.message}
+                  </span>
+                ) : null}
+              </>
+            ) : null}
+          </div>
         </div>
       ) : null}
 

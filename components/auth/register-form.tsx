@@ -130,8 +130,12 @@ export function RegisterForm() {
             <RolePicker
               value={role}
               compact
+              allowAdmin={false}
               onChange={(r) => form.setValue("role", r)}
             />
+            <p className="text-[0.72rem] text-subtle">
+              Administrator accounts are provisioned by the centre&apos;s team.
+            </p>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

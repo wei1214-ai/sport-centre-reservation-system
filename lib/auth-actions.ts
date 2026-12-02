@@ -18,7 +18,15 @@ import type { UserRole } from "@/types/database";
 
 export type AuthActionResult =
   | { ok: true; message?: string; needsConfirmation?: boolean; email?: string }
-  | { ok: false; error: string; fieldErrors?: FieldErrors };
+  | {
+      ok: false;
+      error: string;
+      fieldErrors?: FieldErrors;
+      /** True when sign-in failed only because the email is not confirmed yet. */
+      unverified?: boolean;
+      /** Address to resend the verification link to. */
+      email?: string;
+    };
 
 /**
  * Shown whenever a sign-up is attempted with an email that already has an
@@ -70,7 +78,15 @@ export async function loginAction(input: {
   });
 
   if (error) {
-    return { ok: false, error: friendlyAuthError(error.message) };
+    const unverified =
+      error.code === "email_not_confirmed" ||
+      /email not confirmed/i.test(error.message);
+    return {
+      ok: false,
+      error: friendlyAuthError(error.message),
+      unverified,
+      ...(unverified ? { email: parsed.data.email } : {}),
+    };
   }
 
   // Verify the profile exists and belongs to a role account. `signInWithPassword`
@@ -109,6 +125,50 @@ export async function logoutAction(): Promise<void> {
   redirect("/login");
 }
 
+/* ------------------------------- Verify email ----------------------------- */
+
+/**
+ * Re-sends the sign-up confirmation email. Used by the "Resend verification
+ * email" action shown when signInWithPassword rejects an unconfirmed address.
+ */
+export async function resendVerificationAction(input: {
+  email: string;
+}): Promise<AuthActionResult> {
+  const parsed = forgotPasswordSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: "Enter the email address you registered with." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const origin = await getOrigin();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: parsed.data.email,
+    options: { emailRedirectTo: `${origin}/auth/confirm` },
+  });
+
+  if (error) {
+    if (/already confirmed/i.test(error.message)) {
+      return {
+        ok: false,
+        error: "This email is already confirmed. You can sign in now.",
+      };
+    }
+    if (/too many requests|over_?request|rate limit/i.test(error.message)) {
+      return {
+        ok: false,
+        error: "Too many requests. Please wait a minute, then try again.",
+      };
+    }
+    return { ok: false, error: friendlyAuthError(error.message) };
+  }
+
+  return {
+    ok: true,
+    message: `Verification email sent to ${parsed.data.email}. Check your inbox and spam folder.`,
+  };
+}
+
 /* -------------------------------- Register -------------------------------- */
 
 export async function registerAction(input: {
@@ -126,6 +186,16 @@ export async function registerAction(input: {
     return { ok: false, error: "Check the highlighted fields.", fieldErrors: zodFieldErrors(parsed.error) };
   }
   const values = parsed.data;
+
+  // Option A: public sign-up can never create an administrator. Admin rows are
+  // provisioned by an existing administrator (SQL editor or admin tooling).
+  if (values.role === "admin") {
+    return {
+      ok: false,
+      error:
+        "Administrator accounts are created by an existing administrator, not through public sign-up.",
+    };
+  }
 
   const supabase = await createSupabaseServerClient();
   const origin = await getOrigin();
@@ -159,68 +229,16 @@ export async function registerAction(input: {
 
   // With email confirmation enabled, Supabase returns a placeholder user (an id
   // that is not in auth.users, and an empty identities array) when the email is
-  // already taken. Inserting a profile for it would break the auth_user_id
-  // foreign key, so answer with the real reason instead.
+  // already taken. No auth.users row is inserted, so the profile trigger never
+  // runs; answer with the real reason instead of a false confirmation prompt.
   if (authUser.identities?.length === 0) {
     return { ok: false, error: EMAIL_TAKEN_MESSAGE };
   }
 
-  // Create the profile row directly tied to the authenticated user. The role
-  // cannot be changed later by the customer on their own.
-  const { error: profileError } = await supabase
-    .schema("public")
-    .from("user_profiles")
-    .insert({
-      auth_user_id: authUser.id,
-      full_name: values.fullName,
-      email: values.email,
-      phone: values.phone || null,
-      gender: values.gender || null,
-      date_of_birth: values.dateOfBirth || null,
-      role: values.role,
-    });
-
-  if (profileError) {
-    // 23503 = the auth user does not exist (the placeholder-user case above),
-    // 23505 = a profile is already linked to this sign-in.
-    if (profileError.code === "23503") {
-      return { ok: false, error: EMAIL_TAKEN_MESSAGE };
-    }
-    if (profileError.code === "23505") {
-      return {
-        ok: false,
-        error: "A profile already exists for this sign-in. Please sign in instead.",
-      };
-    }
-    return { ok: false, error: "Profile could not be created: " + profileError.message };
-  }
-
-  if (values.role === "trainer") {
-    const { data: profileRow } = await supabase
-      .schema("public")
-      .from("user_profiles")
-      .select("id")
-      .eq("auth_user_id", authUser.id)
-      .maybeSingle();
-    if (!profileRow) {
-      return { ok: false, error: "Trainer record could not be initialised." };
-    }
-    const { error: trainerError } = await supabase
-      .schema("public")
-      .from("trainers")
-      .insert({
-        user_id: profileRow.id,
-        specialization: "",
-        qualifications: "",
-        experience_years: 0,
-        bio: "",
-        contact_email: values.email,
-        contact_phone: values.phone || null,
-      });
-    if (trainerError) {
-      return { ok: false, error: "Trainer record could not be created: " + trainerError.message };
-    }
-  }
+  // The public.user_profiles row (and the trainers detail row for trainers) is
+  // created by the AFTER INSERT trigger on auth.users, synchronously, before
+  // this call returns. No client-side insert is needed or permitted: RLS has no
+  // INSERT policy on those tables.
 
   if (!data.session) {
     return {
