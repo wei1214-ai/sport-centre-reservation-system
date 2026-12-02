@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
-import { MoreHorizontal } from "lucide-react";
+import { Loader2, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -14,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { setFacilityStatusAction } from "@/lib/facility-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import type { FacilityStatus } from "@/types/database";
 
 const OPTIONS: Array<{ value: FacilityStatus; label: string }> = [
@@ -29,8 +29,9 @@ export function FacilityStatusMenu({
   facilityId: string;
   status: FacilityStatus;
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [busy, setBusy] = React.useState(false);
+  const pending = busy || isRefreshing;
 
   const run = async (next: FacilityStatus) => {
     if (next === status) return;
@@ -42,14 +43,18 @@ export function FacilityStatusMenu({
       return;
     }
     toast.success(res.message ?? "Status updated");
-    router.refresh();
+    refresh();
   };
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="md" aria-label="Facility status" disabled={busy}>
-          <MoreHorizontal className="size-4" />
+        <Button variant="outline" size="md" aria-label="Facility status" disabled={pending}>
+          {pending ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <MoreHorizontal className="size-4" />
+          )}
           Status
         </Button>
       </DropdownMenuTrigger>

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { SlotPicker, type FacilityOption, type SlotValue } from "@/components/booking/slot-picker";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/tabs-dialog";
 import { cancelBookingAction, rescheduleBookingAction } from "@/lib/booking-actions";
+import { useRefresh } from "@/lib/use-refresh";
 
 export function BookingRowActions({
   bookingId,
@@ -25,7 +26,7 @@ export function BookingRowActions({
   minDate: string;
   label: string;
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [cancelOpen, setCancelOpen] = React.useState(false);
   const [moveOpen, setMoveOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -36,6 +37,7 @@ export function BookingRowActions({
     startMin: null,
     durationMin,
   });
+  const pending = busy || isRefreshing;
 
   async function cancel() {
     setBusy(true);
@@ -44,7 +46,7 @@ export function BookingRowActions({
     setCancelOpen(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(res.message ?? "Booking cancelled");
-    router.refresh();
+    refresh();
   }
 
   async function move() {
@@ -60,7 +62,7 @@ export function BookingRowActions({
     if (!res.ok) return setError(res.error);
     toast.success(res.message ?? "Booking rescheduled");
     setMoveOpen(false);
-    router.refresh();
+    refresh();
   }
 
   return (
@@ -85,7 +87,7 @@ export function BookingRowActions({
       <Dialog
         open={moveOpen}
         onOpenChange={(next) => {
-          if (busy) return;
+          if (pending) return;
           setMoveOpen(next);
           if (!next) setError(null);
         }}
@@ -109,11 +111,18 @@ export function BookingRowActions({
               excludeBookingId={bookingId}
             />
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setMoveOpen(false)} disabled={busy}>
+              <Button variant="outline" onClick={() => setMoveOpen(false)} disabled={pending}>
                 Close
               </Button>
-              <Button onClick={move} disabled={busy || slot.startMin === null}>
-                {busy ? "Saving…" : "Confirm new time"}
+              <Button onClick={move} disabled={pending || slot.startMin === null}>
+                {pending ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    Saving…
+                  </>
+                ) : (
+                  "Confirm new time"
+                )}
               </Button>
             </div>
           </div>

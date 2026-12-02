@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
-import { MoreHorizontal } from "lucide-react";
+import { Loader2, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -14,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { setClassStatusAction } from "@/lib/trainer-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import type { ClassStatus } from "@/types/database";
 
 export function ClassStatusMenu({
@@ -23,8 +23,9 @@ export function ClassStatusMenu({
   classId: string;
   status: ClassStatus;
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [busy, setBusy] = React.useState(false);
+  const pending = busy || isRefreshing;
 
   const run = async (next: "active" | "archived") => {
     setBusy(true);
@@ -35,14 +36,18 @@ export function ClassStatusMenu({
       return;
     }
     toast.success(res.message ?? "Updated");
-    router.refresh();
+    refresh();
   };
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="iconSm" aria-label="Class status" disabled={busy}>
-          <MoreHorizontal className="size-4" />
+        <Button variant="ghost" size="iconSm" aria-label="Class status" disabled={pending}>
+          {pending ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <MoreHorizontal className="size-4" />
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>

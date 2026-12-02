@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { Plus, Pencil } from "lucide-react";
@@ -13,6 +12,7 @@ import { Field, Input, Textarea, NativeSelect } from "@/components/ui/form-field
 import { SubmitButton } from "@/components/ui/submit-button";
 import { CLASS_DIFFICULTIES, CLASS_STATUSES, SPORT_TYPES } from "@/lib/constants";
 import { perSessionPrice } from "@/lib/format";
+import { useRefresh } from "@/lib/use-refresh";
 import { formatPrice } from "@/lib/utils";
 import { createClassAction, updateClassAction } from "@/lib/trainer-actions";
 import { classSchema } from "@/lib/validators";
@@ -42,7 +42,7 @@ export function ClassDialog({
   triggerVariant?: "brand" | "outline" | "subtle";
   triggerSize?: "sm" | "md" | "lg";
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [open, setOpen] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
 
@@ -96,7 +96,7 @@ export function ClassDialog({
     toast.success(res.message ?? "Saved");
     setOpen(false);
     form.reset(values);
-    router.refresh();
+    refresh();
   });
 
   return (
@@ -224,7 +224,10 @@ export function ClassDialog({
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <SubmitButton pendingLabel={mode === "create" ? "Creating…" : "Saving…"}>
+            <SubmitButton
+              pendingLabel={mode === "create" ? "Creating…" : "Saving…"}
+              pending={form.formState.isSubmitting || isRefreshing}
+            >
               {mode === "create" ? "Create class" : "Save changes"}
             </SubmitButton>
           </div>

@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { toast } from "sonner";
@@ -10,6 +9,7 @@ import { Field, Input } from "@/components/ui/form-fields";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { updateAdminProfileAction } from "@/lib/admin-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import { adminProfileSchema } from "@/lib/validators";
 
 export type AdminProfileFormValues = {
@@ -23,7 +23,7 @@ export function AdminPersonalDetailsForm({
 }: {
   initial: AdminProfileFormValues;
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [serverError, setServerError] = React.useState<string | null>(null);
 
   const form = useForm<AdminProfileFormValues>({
@@ -45,7 +45,7 @@ export function AdminPersonalDetailsForm({
       return;
     }
     toast.success(res.message ?? "Profile updated");
-    router.refresh();
+    refresh();
   });
 
   return (
@@ -111,7 +111,12 @@ export function AdminPersonalDetailsForm({
       </div>
 
       <div className="flex justify-end">
-        <SubmitButton pendingLabel="Saving…">Save details</SubmitButton>
+        <SubmitButton
+          pendingLabel="Saving…"
+          pending={form.formState.isSubmitting || isRefreshing}
+        >
+          Save details
+        </SubmitButton>
       </div>
     </form>
   );

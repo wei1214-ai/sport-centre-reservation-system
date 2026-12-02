@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { toast } from "sonner";
@@ -9,6 +8,7 @@ import { toast } from "sonner";
 import { Field, Input, Textarea } from "@/components/ui/form-fields";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { updateTrainerProfileAction } from "@/lib/trainer-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import { trainerProfileSchema } from "@/lib/validators";
 
 export type TrainerProfileFormValues = {
@@ -23,7 +23,7 @@ export type TrainerProfileFormValues = {
 };
 
 export function TrainerProfileForm({ initial }: { initial: TrainerProfileFormValues }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [serverError, setServerError] = React.useState<string | null>(null);
 
   const form = useForm<TrainerProfileFormValues>({
@@ -39,7 +39,7 @@ export function TrainerProfileForm({ initial }: { initial: TrainerProfileFormVal
       return;
     }
     toast.success(res.message ?? "Profile updated");
-    router.refresh();
+    refresh();
   });
 
   return (
@@ -98,7 +98,12 @@ export function TrainerProfileForm({ initial }: { initial: TrainerProfileFormVal
       </div>
 
       <div className="flex justify-end">
-        <SubmitButton pendingLabel="Saving…">Save profile</SubmitButton>
+        <SubmitButton
+          pendingLabel="Saving…"
+          pending={form.formState.isSubmitting || isRefreshing}
+        >
+          Save profile
+        </SubmitButton>
       </div>
     </form>
   );

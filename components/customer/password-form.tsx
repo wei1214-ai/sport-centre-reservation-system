@@ -105,7 +105,9 @@ export function PasswordForm() {
       </Field>
 
       <div className="flex justify-end">
-        <SubmitButton pendingLabel="Updating…">Update password</SubmitButton>
+        <SubmitButton pendingLabel="Updating…" pending={form.formState.isSubmitting}>
+          Update password
+        </SubmitButton>
       </div>
     </form>
   );

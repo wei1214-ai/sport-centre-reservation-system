@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
-import { MessageSquareDot, MoreHorizontal } from "lucide-react";
+import { Loader2, MessageSquareDot, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
@@ -20,6 +19,7 @@ import { Field, Textarea } from "@/components/ui/form-fields";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { StatusPill } from "@/components/shared/status";
 import { replyToInquiryAction, setInquiryStatusAction } from "@/lib/trainer-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import { replySchema } from "@/lib/validators";
 import { formatDateTime } from "@/lib/format";
 import type { InquiryStatus } from "@/types/database";
@@ -38,7 +38,7 @@ export type InquiryCardData = {
 };
 
 export function InquiryCard({ inquiry }: { inquiry: InquiryCardData }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
@@ -57,7 +57,7 @@ export function InquiryCard({ inquiry }: { inquiry: InquiryCardData }) {
     }
     toast.success(res.message ?? "Reply sent");
     setOpen(false);
-    router.refresh();
+    refresh();
   });
 
   return (
@@ -129,7 +129,12 @@ export function InquiryCard({ inquiry }: { inquiry: InquiryCardData }) {
                 >
                   Close
                 </Button>
-                <SubmitButton pendingLabel="Sending…">Send reply</SubmitButton>
+                <SubmitButton
+                  pendingLabel="Sending…"
+                  pending={form.formState.isSubmitting || isRefreshing}
+                >
+                  Send reply
+                </SubmitButton>
               </div>
             </form>
           </div>
@@ -146,8 +151,9 @@ function InquiryStatusMenu({
   inquiryId: string;
   status: InquiryStatus;
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [busy, setBusy] = React.useState(false);
+  const pending = busy || isRefreshing;
 
   const run = async (next: InquiryStatus) => {
     setBusy(true);
@@ -158,14 +164,18 @@ function InquiryStatusMenu({
       return;
     }
     toast.success(res.message ?? "Updated");
-    router.refresh();
+    refresh();
   };
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="iconSm" aria-label="Inquiry status" disabled={busy}>
-          <MoreHorizontal className="size-4" />
+        <Button variant="ghost" size="iconSm" aria-label="Inquiry status" disabled={pending}>
+          {pending ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <MoreHorizontal className="size-4" />
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>

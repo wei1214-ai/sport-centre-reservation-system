@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { CalendarPlus, Pencil } from "lucide-react";
@@ -13,6 +12,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, NativeSelect } from "@/components/ui/form-fields";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { createSessionAction, updateSessionAction } from "@/lib/trainer-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import { sessionSchema } from "@/lib/validators";
 import { localDatePart, localTimePart } from "@/lib/format";
 import { formatPrice } from "@/lib/utils";
@@ -63,7 +63,7 @@ export function SessionDialog({
   triggerVariant?: "brand" | "outline" | "subtle" | "ghost";
   triggerSize?: "sm" | "md" | "lg";
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [open, setOpen] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
 
@@ -108,7 +108,7 @@ export function SessionDialog({
     }
     toast.success(res.message ?? "Saved");
     setOpen(false);
-    router.refresh();
+    refresh();
   });
 
   return (
@@ -203,7 +203,10 @@ export function SessionDialog({
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <SubmitButton pendingLabel="Checking availability…">
+            <SubmitButton
+              pendingLabel="Checking availability…"
+              pending={form.formState.isSubmitting || isRefreshing}
+            >
               {mode === "create" ? "Book & schedule" : "Save changes"}
             </SubmitButton>
           </div>

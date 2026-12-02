@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -14,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { markAttendanceAction } from "@/lib/trainer-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import { cn } from "@/lib/utils";
 import type { AttendanceStatus } from "@/types/database";
 
@@ -43,9 +43,10 @@ export function AttendanceRow({
   email: string;
   current: AttendanceStatus | "not_marked";
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [busy, setBusy] = React.useState(false);
   const [optimistic, setOptimistic] = React.useState<AttendanceStatus | "not_marked">(current);
+  const pending = busy || isRefreshing;
 
   const pick = async (next: AttendanceStatus | "not_marked") => {
     setBusy(true);
@@ -61,7 +62,7 @@ export function AttendanceRow({
     toast.success(
       next === "not_marked" ? "Attendance cleared" : `Marked as ${next}`,
     );
-    router.refresh();
+    refresh();
   };
 
   const label =
@@ -78,7 +79,7 @@ export function AttendanceRow({
           <Button
             variant="ghost"
             size="sm"
-            disabled={busy}
+            disabled={pending}
             className="gap-2 enabled:gap-2"
           >
             <span
@@ -89,7 +90,11 @@ export function AttendanceRow({
             >
               {label}
             </span>
-            <ChevronDown className="size-3.5 text-subtle" />
+            {pending ? (
+              <Loader2 className="size-3.5 animate-spin text-subtle" />
+            ) : (
+              <ChevronDown className="size-3.5 text-subtle" />
+            )}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">

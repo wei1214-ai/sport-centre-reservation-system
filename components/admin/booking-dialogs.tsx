@@ -1,9 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
-import { CalendarPlus, Play } from "lucide-react";
+import { CalendarPlus, Loader2, Play } from "lucide-react";
 import { toast } from "sonner";
+import { useRouter } from "next/navigation";
 
 import { SlotPicker, type FacilityOption, type SlotValue } from "@/components/booking/slot-picker";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import {
   adminUpdateBookingAction,
   runDailyJobsAction,
 } from "@/lib/booking-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import { MAX_BOOKING_MINUTES } from "@/lib/slots";
 
 function ErrorBox({ message }: { message: string | null }) {
@@ -32,7 +33,7 @@ export function WalkInBookingDialog({
   facilities: FacilityOption[];
   today: string;
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -44,6 +45,7 @@ export function WalkInBookingDialog({
     startMin: null,
     durationMin: 60,
   });
+  const pending = busy || isRefreshing;
 
   async function submit() {
     if (slot.startMin === null) return setError("Choose a start time.");
@@ -64,7 +66,7 @@ export function WalkInBookingDialog({
     setName("");
     setPhone("");
     setSlot({ ...slot, startMin: null });
-    router.refresh();
+    refresh();
   }
 
   return (
@@ -73,7 +75,7 @@ export function WalkInBookingDialog({
         <CalendarPlus className="size-4" />
         Walk-in booking
       </Button>
-      <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
+      <Dialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
         <DialogContent
           title="Walk-in booking"
           description="Book a facility for a customer who is at the centre. Payment is taken at the counter."
@@ -96,11 +98,18 @@ export function WalkInBookingDialog({
               maxMinutes={MAX_BOOKING_MINUTES}
             />
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setOpen(false)} disabled={busy}>
+              <Button variant="outline" onClick={() => setOpen(false)} disabled={pending}>
                 Close
               </Button>
-              <Button onClick={submit} disabled={busy || slot.startMin === null}>
-                {busy ? "Saving…" : "Create booking"}
+              <Button onClick={submit} disabled={pending || slot.startMin === null}>
+                {pending ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    Saving…
+                  </>
+                ) : (
+                  "Create booking"
+                )}
               </Button>
             </div>
           </div>
@@ -126,12 +135,13 @@ export function AdminBookingActions({
   today: string;
   editable: boolean;
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [editOpen, setEditOpen] = React.useState(false);
   const [cancelOpen, setCancelOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [slot, setSlot] = React.useState<SlotValue>({ ...initial, startMin: null });
+  const pending = busy || isRefreshing;
 
   async function save() {
     if (slot.startMin === null) return;
@@ -148,7 +158,7 @@ export function AdminBookingActions({
     if (!res.ok) return setError(res.error);
     toast.success(res.message ?? "Booking updated");
     setEditOpen(false);
-    router.refresh();
+    refresh();
   }
 
   async function cancel() {
@@ -158,7 +168,7 @@ export function AdminBookingActions({
     setCancelOpen(false);
     if (!res.ok) return toast.error(res.error);
     toast.success(res.message ?? "Booking cancelled");
-    router.refresh();
+    refresh();
   }
 
   if (!editable) return <span className="text-[0.75rem] text-subtle">—</span>;
@@ -182,7 +192,7 @@ export function AdminBookingActions({
         onConfirm={cancel}
       />
 
-      <Dialog open={editOpen} onOpenChange={(next) => !busy && setEditOpen(next)}>
+      <Dialog open={editOpen} onOpenChange={(next) => !pending && setEditOpen(next)}>
         <DialogContent title="Edit booking" description={`${label} · change the facility, date or time.`}>
           <div className="grid gap-4">
             <ErrorBox message={error} />
@@ -195,11 +205,18 @@ export function AdminBookingActions({
               excludeBookingId={bookingId}
             />
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setEditOpen(false)} disabled={busy}>
+              <Button variant="outline" onClick={() => setEditOpen(false)} disabled={pending}>
                 Close
               </Button>
-              <Button onClick={save} disabled={busy || slot.startMin === null}>
-                {busy ? "Saving…" : "Save changes"}
+              <Button onClick={save} disabled={pending || slot.startMin === null}>
+                {pending ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    Saving…
+                  </>
+                ) : (
+                  "Save changes"
+                )}
               </Button>
             </div>
           </div>
@@ -226,7 +243,11 @@ export function RunDailyJobsButton() {
         })
       }
     >
-      <Play className="size-4" />
+      {pending ? (
+        <Loader2 className="size-4 animate-spin" />
+      ) : (
+        <Play className="size-4" />
+      )}
       {pending ? "Running…" : "Run daily jobs"}
     </Button>
   );

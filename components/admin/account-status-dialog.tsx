@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
@@ -11,6 +10,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Textarea } from "@/components/ui/form-fields";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { setAccountActiveAction } from "@/lib/admin-account-actions";
+import { useRefresh } from "@/lib/use-refresh";
 
 type ReasonValues = { reason: string };
 
@@ -30,7 +30,7 @@ export function AccountStatusDialog({
   triggerVariant?: ButtonProps["variant"];
   triggerSize?: ButtonProps["size"];
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [open, setOpen] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
 
@@ -64,7 +64,7 @@ export function AccountStatusDialog({
     toast.success(res.message ?? "Account updated");
     setOpen(false);
     form.reset({ reason: "" });
-    router.refresh();
+    refresh();
   });
 
   return (
@@ -165,6 +165,7 @@ export function AccountStatusDialog({
             <SubmitButton
               variant={suspending ? "danger" : "brand"}
               pendingLabel={suspending ? "Suspending…" : "Reactivating…"}
+              pending={form.formState.isSubmitting || isRefreshing}
             >
               {suspending ? "Suspend account" : "Reactivate account"}
             </SubmitButton>

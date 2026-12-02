@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
-import { MoreHorizontal } from "lucide-react";
+import { Loader2, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -15,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/tabs-dialog";
 import { Button } from "@/components/ui/button";
 import { SessionDialog } from "@/components/trainer/session-dialogs";
 import { cancelSessionAction, reopenSessionAction } from "@/lib/trainer-actions";
+import { useRefresh } from "@/lib/use-refresh";
 
 export function SessionRowActions({
   session,
@@ -30,10 +30,11 @@ export function SessionRowActions({
   facilities: { id: string; name: string; capacity: number | null; hourlyRate: number }[];
   facilityId?: string | null;
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [busy, setBusy] = React.useState(false);
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [confirmReopen, setConfirmReopen] = React.useState(false);
+  const pending = busy || isRefreshing;
 
   const run = async (fn: () => Promise<{ ok: boolean; error?: string; message?: string }>) => {
     setBusy(true);
@@ -44,7 +45,7 @@ export function SessionRowActions({
       return;
     }
     toast.success(res.message ?? "Done");
-    router.refresh();
+    refresh();
   };
 
   return (
@@ -66,10 +67,17 @@ export function SessionRowActions({
             variant="ghost"
             size="sm"
             className="hidden sm:inline-flex"
-            disabled={busy}
+            disabled={pending}
             onClick={() => setConfirmCancel(true)}
           >
-            Cancel session
+            {pending ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                Working…
+              </>
+            ) : (
+              "Cancel session"
+            )}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -92,10 +100,17 @@ export function SessionRowActions({
         <Button
           variant="ghost"
           size="sm"
-          disabled={busy}
+          disabled={pending}
           onClick={() => setConfirmReopen(true)}
         >
-          Re-activate
+          {pending ? (
+            <>
+              <Loader2 className="size-4 animate-spin" />
+              Working…
+            </>
+          ) : (
+            "Re-activate"
+          )}
         </Button>
       ) : null}
 

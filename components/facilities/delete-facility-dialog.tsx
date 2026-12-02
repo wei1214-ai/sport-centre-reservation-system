@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Trash2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,9 @@ export function DeleteFacilityDialog({
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [isNavigating, startNavigation] = React.useTransition();
   const [error, setError] = React.useState<string | null>(null);
+  const pending = busy || isNavigating;
 
   async function handleDelete() {
     setError(null);
@@ -34,15 +36,18 @@ export function DeleteFacilityDialog({
 
     toast.success(res.message ?? "Facility deleted");
     setOpen(false);
-    router.push("/facilities");
-    router.refresh();
+    // Keep the button pending until the list page has actually rendered.
+    startNavigation(() => {
+      router.push("/facilities");
+      router.refresh();
+    });
   }
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (busy) return;
+        if (pending) return;
         setOpen(next);
         if (!next) setError(null);
       }}
@@ -73,7 +78,7 @@ export function DeleteFacilityDialog({
               type="button"
               variant="outline"
               onClick={() => setOpen(false)}
-              disabled={busy}
+              disabled={pending}
             >
               Keep facility
             </Button>
@@ -81,9 +86,16 @@ export function DeleteFacilityDialog({
               type="button"
               variant="danger"
               onClick={handleDelete}
-              disabled={busy}
+              disabled={pending}
             >
-              {busy ? "Deleting…" : "Delete facility"}
+              {pending ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  Deleting…
+                </>
+              ) : (
+                "Delete facility"
+              )}
             </Button>
           </div>
         </div>

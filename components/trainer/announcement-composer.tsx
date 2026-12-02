@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { Megaphone } from "lucide-react";
@@ -11,12 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Field, NativeSelect, Textarea } from "@/components/ui/form-fields";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { postAnnouncementAction } from "@/lib/trainer-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import { announcementSchema } from "@/lib/validators";
 
 type ClassOption = { id: string; title: string; studentCount: number };
 
 export function AnnouncementComposer({ classes }: { classes: ClassOption[] }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [serverError, setServerError] = React.useState<string | null>(null);
 
   const form = useForm<{ classId: string; message: string }>({
@@ -36,7 +36,7 @@ export function AnnouncementComposer({ classes }: { classes: ClassOption[] }) {
     }
     toast.success(res.message ?? "Announcement sent");
     form.setValue("message", "");
-    router.refresh();
+    refresh();
   });
 
   if (!classes.length) {
@@ -80,7 +80,10 @@ export function AnnouncementComposer({ classes }: { classes: ClassOption[] }) {
         <Button type="button" variant="ghost" onClick={() => form.setValue("message", "")}>
           Clear
         </Button>
-        <SubmitButton pendingLabel="Sending…">
+        <SubmitButton
+          pendingLabel="Sending…"
+          pending={form.formState.isSubmitting || isRefreshing}
+        >
           <Megaphone className="size-4" />
           Send announcement
         </SubmitButton>

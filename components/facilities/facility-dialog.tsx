@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { Pencil, Plus } from "lucide-react";
@@ -15,6 +14,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { FACILITY_STATUSES } from "@/lib/constants";
 import { createFacilityAction, updateFacilityAction } from "@/lib/facility-actions";
 import { removeFacilityImage, uploadFacilityImage } from "@/lib/facility-image";
+import { useRefresh } from "@/lib/use-refresh";
 import {
   facilitySchema,
   facilityTypeOptions,
@@ -43,7 +43,7 @@ export function FacilityDialog({
   triggerVariant?: "brand" | "outline" | "subtle";
   triggerSize?: "sm" | "md" | "lg";
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [open, setOpen] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
   const [imageFile, setImageFile] = React.useState<File | null>(null);
@@ -135,7 +135,7 @@ export function FacilityDialog({
     setImageFile(null);
     setRemoveImage(false);
     setImageError(null);
-    router.refresh();
+    refresh();
   });
 
   return (
@@ -321,6 +321,7 @@ export function FacilityDialog({
               pendingLabel={
                 imageFile ? "Uploading photo…" : mode === "create" ? "Creating…" : "Saving…"
               }
+              pending={form.formState.isSubmitting || isRefreshing}
             >
               {mode === "create" ? "Create facility" : "Save changes"}
             </SubmitButton>

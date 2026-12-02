@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { Controller, useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { toast } from "sonner";
@@ -18,6 +17,7 @@ import {
 import { SubmitButton } from "@/components/ui/submit-button";
 import { FITNESS_LEVELS } from "@/lib/constants";
 import { updateCustomerFitnessAction } from "@/lib/customer-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import { customerFitnessSchema } from "@/lib/validators";
 
 export type CustomerFitnessFormValues = {
@@ -37,7 +37,7 @@ const LEVEL_LABELS: Record<(typeof FITNESS_LEVELS)[number], string> = {
 };
 
 export function FitnessForm({ initial }: { initial: CustomerFitnessFormValues }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [serverError, setServerError] = React.useState<string | null>(null);
 
   const form = useForm<CustomerFitnessFormValues>({
@@ -59,7 +59,7 @@ export function FitnessForm({ initial }: { initial: CustomerFitnessFormValues })
       return;
     }
     toast.success(res.message ?? "Fitness details updated");
-    router.refresh();
+    refresh();
   });
 
   return (
@@ -201,7 +201,12 @@ export function FitnessForm({ initial }: { initial: CustomerFitnessFormValues })
       </div>
 
       <div className="flex justify-end">
-        <SubmitButton pendingLabel="Saving…">Save fitness details</SubmitButton>
+        <SubmitButton
+          pendingLabel="Saving…"
+          pending={form.formState.isSubmitting || isRefreshing}
+        >
+          Save fitness details
+        </SubmitButton>
       </div>
     </form>
   );

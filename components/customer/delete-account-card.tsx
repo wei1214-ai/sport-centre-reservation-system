@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Trash2 } from "lucide-react";
+import { AlertTriangle, Loader2, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -12,20 +12,20 @@ export function DeleteAccountCard() {
   const [open, setOpen] = React.useState(false);
   const [confirmation, setConfirmation] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
-  const [busy, setBusy] = React.useState(false);
+  const [pending, startTransition] = React.useTransition();
 
   const confirmed = confirmation.trim().toUpperCase() === "DELETE";
 
-  async function handleDelete(event: React.FormEvent<HTMLFormElement>) {
+  function handleDelete(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!confirmed) return;
 
     setError(null);
-    setBusy(true);
-    const res = await deleteCustomerAccountAction({ confirmation });
-    setBusy(false);
-
-    if (!res.ok) setError(res.error);
+    // Keep the spinner up until the action (and its sign-out redirect) finishes.
+    startTransition(async () => {
+      const res = await deleteCustomerAccountAction({ confirmation });
+      if (!res.ok) setError(res.error);
+    });
   }
 
   return (
@@ -97,16 +97,23 @@ export function DeleteAccountCard() {
                 type="button"
                 variant="outline"
                 onClick={() => setOpen(false)}
-                disabled={busy}
+                disabled={pending}
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 variant="danger"
-                disabled={!confirmed || busy}
+                disabled={!confirmed || pending}
               >
-                {busy ? "Deleting…" : "Delete account"}
+                {pending ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    Deleting…
+                  </>
+                ) : (
+                  "Delete account"
+                )}
               </Button>
             </div>
           </form>

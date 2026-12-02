@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { format, subYears } from "date-fns";
 import { Controller, useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
@@ -20,6 +19,7 @@ import {
 import { SubmitButton } from "@/components/ui/submit-button";
 import { GENDERS } from "@/lib/constants";
 import { updateCustomerProfileAction } from "@/lib/customer-actions";
+import { useRefresh } from "@/lib/use-refresh";
 import { customerProfileSchema } from "@/lib/validators";
 
 export type CustomerProfileFormValues = {
@@ -35,7 +35,7 @@ export function PersonalDetailsForm({
 }: {
   initial: CustomerProfileFormValues;
 }) {
-  const router = useRouter();
+  const { isRefreshing, refresh } = useRefresh();
   const [serverError, setServerError] = React.useState<string | null>(null);
 
   const dobMin = React.useMemo(
@@ -63,7 +63,7 @@ export function PersonalDetailsForm({
       return;
     }
     toast.success(res.message ?? "Personal details updated");
-    router.refresh();
+    refresh();
   });
 
   return (
@@ -175,7 +175,12 @@ export function PersonalDetailsForm({
       </div>
 
       <div className="flex justify-end">
-        <SubmitButton pendingLabel="Saving…">Save details</SubmitButton>
+        <SubmitButton
+          pendingLabel="Saving…"
+          pending={form.formState.isSubmitting || isRefreshing}
+        >
+          Save details
+        </SubmitButton>
       </div>
     </form>
   );
