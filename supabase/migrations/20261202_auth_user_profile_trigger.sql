@@ -13,8 +13,8 @@
 --   1. AFTER INSERT ON auth.users trigger: create the role row immediately,
 --      while email_confirmed_at is still NULL.
 --   2. Trainer sign-ups also get their public.trainers detail row.
---   3. "admin" is never honoured from public sign-up metadata. An admin row can
---      only be created by an administrator (SQL editor / admin tooling).
+--   3. "admin" is honoured only when the sign-up email belongs to
+--      @unitysport.com; any other admin request is created as a customer.
 --   4. Backfill: profiles for existing auth users, trainers rows for existing
 --      trainer profiles.
 --   5. RLS on public.user_profiles and public.trainers. Policies use the
@@ -73,12 +73,17 @@ begin
 
   v_meta := coalesce(new.raw_user_meta_data, '{}'::jsonb);
 
-  -- Never trust a self-declared admin. Only customer/trainer can be
-  -- provisioned by public sign-up; anything else becomes a customer.
+  -- Roles come from the sign-up form, but an "admin" request is honoured only
+  -- for the organisation's admin domain. Anything else becomes a customer.
   v_role := case lower(coalesce(v_meta->>'role', ''))
               when 'trainer' then 'trainer'
+              when 'admin' then 'admin'
               else 'customer'
             end;
+
+  if v_role = 'admin' and lower(new.email) not like '%@unitysport.com' then
+    v_role := 'customer';
+  end if;
 
   v_full_name := nullif(btrim(coalesce(v_meta->>'full_name', '')), '');
   if v_full_name is null then
@@ -135,7 +140,8 @@ create trigger on_auth_user_created
 -- ---------------------------------------------------------------------------
 -- 3. Backfill existing data.
 --    a) Auth users without a profile (historical partial registrations).
---       Admin metadata is deliberately downgraded to customer.
+--       Admin metadata is honoured only for @unitysport.com; other admin
+--       requests are downgraded to customer.
 -- ---------------------------------------------------------------------------
 insert into public.user_profiles
   (auth_user_id, full_name, email, phone, gender, date_of_birth, role)
@@ -149,8 +155,12 @@ select
   nullif(btrim(coalesce(u.raw_user_meta_data->>'phone', '')), ''),
   nullif(btrim(coalesce(u.raw_user_meta_data->>'gender', '')), ''),
   public.sh_try_date(nullif(btrim(coalesce(u.raw_user_meta_data->>'date_of_birth', '')), '')),
-  case lower(coalesce(u.raw_user_meta_data->>'role', ''))
-    when 'trainer' then 'trainer'
+  case
+    when lower(coalesce(u.raw_user_meta_data->>'role', '')) = 'trainer'
+      then 'trainer'
+    when lower(coalesce(u.raw_user_meta_data->>'role', '')) = 'admin'
+         and lower(u.email) like '%@unitysport.com'
+      then 'admin'
     else 'customer'
   end
 from auth.users u
@@ -296,7 +306,8 @@ notify pgrst, 'reload schema';
 --        count(*) filter (where role = 'admin')       as admins
 -- from public.user_profiles;
 --
--- Provisioning an administrator (never through public sign-up):
+-- Provisioning an administrator manually (the create-account page also accepts
+-- Admin for @unitysport.com addresses):
 --   1. Create the user in Supabase Auth (Dashboard -> Authentication -> Users,
 --      or the admin API) with a @unitysport.com address.
 --   2. Promote the profile the trigger created (or create it if missing):

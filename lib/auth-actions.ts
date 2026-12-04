@@ -187,16 +187,6 @@ export async function registerAction(input: {
   }
   const values = parsed.data;
 
-  // Option A: public sign-up can never create an administrator. Admin rows are
-  // provisioned by an existing administrator (SQL editor or admin tooling).
-  if (values.role === "admin") {
-    return {
-      ok: false,
-      error:
-        "Administrator accounts are created by an existing administrator, not through public sign-up.",
-    };
-  }
-
   const supabase = await createSupabaseServerClient();
   const origin = await getOrigin();
 
@@ -235,10 +225,89 @@ export async function registerAction(input: {
     return { ok: false, error: EMAIL_TAKEN_MESSAGE };
   }
 
-  // The public.user_profiles row (and the trainers detail row for trainers) is
-  // created by the AFTER INSERT trigger on auth.users, synchronously, before
-  // this call returns. No client-side insert is needed or permitted: RLS has no
-  // INSERT policy on those tables.
+  // The auth.users trigger creates the profile immediately when the migration
+  // is installed. Keep a compatibility fallback for databases where the trigger
+  // is not present yet; once the trigger + RLS are active the insert is denied
+  // (42501) and the trigger remains the source of truth.
+  const { data: existingProfile } = await supabase
+    .schema("public")
+    .from("user_profiles")
+    .select("id")
+    .eq("auth_user_id", authUser.id)
+    .maybeSingle();
+
+  if (!existingProfile) {
+    const { error: profileError } = await supabase
+      .schema("public")
+      .from("user_profiles")
+      .insert({
+        auth_user_id: authUser.id,
+        full_name: values.fullName,
+        email: values.email,
+        phone: values.phone || null,
+        gender: values.gender || null,
+        date_of_birth: values.dateOfBirth || null,
+        role: values.role,
+      });
+
+    if (
+      profileError &&
+      profileError.code !== "42501" &&
+      profileError.code !== "23505"
+    ) {
+      if (profileError.code === "23503") {
+        return { ok: false, error: EMAIL_TAKEN_MESSAGE };
+      }
+      return {
+        ok: false,
+        error: "Profile could not be created: " + profileError.message,
+      };
+    }
+  }
+
+  if (values.role === "trainer") {
+    const { data: profileRow } = await supabase
+      .schema("public")
+      .from("user_profiles")
+      .select("id")
+      .eq("auth_user_id", authUser.id)
+      .maybeSingle();
+
+    if (profileRow) {
+      const { data: trainerRow } = await supabase
+        .schema("public")
+        .from("trainers")
+        .select("id")
+        .eq("user_id", profileRow.id)
+        .maybeSingle();
+
+      if (!trainerRow) {
+        const { error: trainerError } = await supabase
+          .schema("public")
+          .from("trainers")
+          .insert({
+            user_id: profileRow.id,
+            specialization: "",
+            qualifications: "",
+            experience_years: 0,
+            bio: "",
+            contact_email: values.email,
+            contact_phone: values.phone || null,
+          });
+
+        if (
+          trainerError &&
+          trainerError.code !== "42501" &&
+          trainerError.code !== "23505"
+        ) {
+          return {
+            ok: false,
+            error: "Trainer record could not be created: " + trainerError.message,
+          };
+        }
+      }
+    }
+  }
 
   if (!data.session) {
     return {
