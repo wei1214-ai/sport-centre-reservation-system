@@ -165,6 +165,8 @@ export interface Database {
           capacity: number | null;
           hourly_rate: number;
           status: FacilityStatus;
+          /** Reason shown to everyone while status is "unavailable". */
+          unavailable_reason: string | null;
           /** Daily operating window in the centre's timezone (HH:MM:SS). */
           opening_time: string;
           closing_time: string;

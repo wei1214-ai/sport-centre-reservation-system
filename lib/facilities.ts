@@ -77,8 +77,12 @@ function clockMinutes(value: string | null | undefined): number {
  * centre's timezone so it matches what the front desk sees.
  */
 export function getFacilityAvailability(
-  facility: Pick<Facility, "status" | "opening_time" | "closing_time">,
+  facility: Pick<
+    Facility,
+    "status" | "opening_time" | "closing_time" | "unavailable_reason"
+  >,
   activeBookingEnd?: string | null,
+  maintenanceEnd?: string | null,
 ): FacilityAvailability {
   const opens = formatClock(facility.opening_time);
   const closes = formatClock(facility.closing_time);
@@ -87,7 +91,9 @@ export function getFacilityAvailability(
     return {
       key: "maintenance",
       label: "Under maintenance",
-      detail: "Closed for maintenance. It cannot be booked until the status is set back to available.",
+      detail: maintenanceEnd
+        ? `Closed for maintenance until ${formatDayLabel(maintenanceEnd)}. It cannot be booked until then.`
+        : "Closed for maintenance. It cannot be booked until the status is set back to available.",
       tone: "warning",
     };
   }
@@ -96,7 +102,9 @@ export function getFacilityAvailability(
     return {
       key: "unavailable",
       label: "Unavailable",
-      detail: "This facility is not open for booking right now.",
+      detail: facility.unavailable_reason?.trim()
+        ? `Reason: ${facility.unavailable_reason.trim()}`
+        : "This facility is not open for booking right now.",
       tone: "neutral",
     };
   }
@@ -199,6 +207,59 @@ export async function getFacilityById(
     .eq("id", id)
     .maybeSingle();
   return data ?? null;
+}
+
+export type FacilityMaintenanceWindow = {
+  start: string;
+  end: string;
+  reason: string | null;
+};
+
+/**
+ * Current or next planned maintenance window. The facility detail page uses it
+ * to show the estimated completion date and to pre-fill the admin status
+ * dialog with the existing timeframe.
+ */
+export async function getUpcomingMaintenance(
+  supabase: SupabaseClient<Database>,
+  facilityId: string,
+): Promise<FacilityMaintenanceWindow | null> {
+  const now = new Date().toISOString();
+  const { data } = await supabase
+    .schema("public")
+    .from("facility_maintenance")
+    .select("start_time, end_time, reason")
+    .eq("facility_id", facilityId)
+    .gte("end_time", now)
+    .order("start_time", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  return data
+    ? { start: data.start_time, end: data.end_time, reason: data.reason }
+    : null;
+}
+
+/**
+ * Facility id → estimated maintenance completion for the list cards. Keeps the
+ * card wording in sync with the detail page without one query per card.
+ */
+export async function getUpcomingMaintenanceEnds(
+  supabase: SupabaseClient<Database>,
+): Promise<Map<string, string>> {
+  const now = new Date().toISOString();
+  const { data } = await supabase
+    .schema("public")
+    .from("facility_maintenance")
+    .select("facility_id, end_time")
+    .gte("end_time", now);
+
+  const ends = new Map<string, string>();
+  for (const row of data ?? []) {
+    const current = ends.get(row.facility_id);
+    if (!current || row.end_time < current) ends.set(row.facility_id, row.end_time);
+  }
+  return ends;
 }
 
 /**

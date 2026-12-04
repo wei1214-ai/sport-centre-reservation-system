@@ -12,6 +12,7 @@ import { getDayAvailability, todayLocal } from "@/lib/booking";
 import {
   getActiveBookingEnds,
   getFacilityAvailability,
+  getUpcomingMaintenanceEnds,
   listFacilities,
   normalizeFacilityStatus,
 } from "@/lib/facilities";
@@ -46,16 +47,21 @@ export default async function FacilitiesPage({
   const rawDate = single(params.date);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) && rawDate > today ? rawDate : today;
 
-  const [filtered, all, activeEnds] = await Promise.all([
+  const [filtered, all, activeEnds, maintenanceEnds] = await Promise.all([
     listFacilities(supabase, { query, status }),
     listFacilities(supabase),
     getActiveBookingEnds(supabase),
+    getUpcomingMaintenanceEnds(supabase),
   ]);
 
   const isAdmin = profile.role === "admin";
 
   const availabilityOf = (facility: (typeof all.facilities)[number]) =>
-    getFacilityAvailability(facility, activeEnds.get(facility.id));
+    getFacilityAvailability(
+      facility,
+      activeEnds.get(facility.id),
+      maintenanceEnds.get(facility.id),
+    );
 
   const allAvailability = all.facilities.map((facility) => availabilityOf(facility));
   const availableNow = allAvailability.filter((item) => item.key === "available").length;
