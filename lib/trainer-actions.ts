@@ -10,11 +10,14 @@ import {
   classSchema,
   inquiryStatusSchema,
   replySchema,
+  sessionBatchSchema,
   sessionSchema,
   sessionWindow,
   trainerProfileSchema,
   zodFieldErrors,
 } from "@/lib/validators";
+import { combineLocalDateTime } from "@/lib/format";
+import { shortCalendarDate } from "@/lib/schedule";
 import { requireTrainerRecord } from "@/lib/trainer";
 
 /**
@@ -56,6 +59,17 @@ async function notifyCustomer(
     message: payload.message,
     notification_type: payload.type,
   });
+}
+
+/** Per-session price = monthly fee / sessions per month (0-safe). */
+function perSessionPrice(monthlyFee: number, sessionsPerMonth: number): number {
+  if (!sessionsPerMonth || sessionsPerMonth <= 0) return 0;
+  return monthlyFee / sessionsPerMonth;
+}
+
+/** Cents-safe rounding for money amounts. */
+function roundMoney(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 /* ------------------------------ My classes ------------------------------- */
@@ -240,6 +254,58 @@ async function assertSessionWindowFree(
   return null;
 }
 
+/** Inserts one scheduled session plus its facility booking, rolling back on failure. */
+async function insertSessionBooking(
+  ctx: Awaited<ReturnType<typeof requireTrainerRecord>>,
+  params: {
+    classId: string;
+    facilityId: string;
+    hourlyRate: number;
+    startISO: string;
+    endISO: string;
+  },
+): Promise<ActionResult | null> {
+  const { supabase } = ctx;
+  const { data: session, error: sessionError } = await supabase
+    .schema("public")
+    .from("class_sessions")
+    .insert({
+      class_id: params.classId,
+      start_time: params.startISO,
+      end_time: params.endISO,
+      session_status: "scheduled",
+    })
+    .select("id")
+    .maybeSingle();
+  if (sessionError || !session) {
+    return failure(
+      sessionError ? friendlyDb(sessionError, "Session") : "Session could not be created.",
+    );
+  }
+
+  const { error: bookingError } = await supabase
+    .schema("public")
+    .from("facility_bookings")
+    .insert({
+      customer_id: ctx.profile.id,
+      facility_id: params.facilityId,
+      class_id: params.classId,
+      session_id: session.id,
+      start_time: params.startISO,
+      end_time: params.endISO,
+      total_price: bookingTotalPrice(params.hourlyRate, params.startISO, params.endISO),
+      status: "confirmed",
+    });
+
+  if (bookingError) {
+    // Roll the session back so the two rows never drift apart.
+    await supabase.schema("public").from("class_sessions").delete().eq("id", session.id);
+    return failure(friendlyDb(bookingError, "Facility booking"));
+  }
+
+  return null;
+}
+
 export async function createSessionAction(
   input: z.input<typeof sessionSchema>,
 ): Promise<ActionResult> {
@@ -289,87 +355,52 @@ export async function createSessionAction(
   });
   if (conflict) return conflict;
 
-  const { data: session, error: sessionError } = await ctx.supabase
-    .schema("public")
-    .from("class_sessions")
-    .insert({
-      class_id: cls.id,
-      start_time: win.startISO,
-      end_time: win.endISO,
-      session_status: "scheduled",
-    })
-    .select("id")
-    .maybeSingle();
-  if (sessionError || !session) {
-    return failure(sessionError ? friendlyDb(sessionError, "Session") : "Session could not be created.");
-  }
-
-  const { error: bookingError } = await ctx.supabase
-    .schema("public")
-    .from("facility_bookings")
-    .insert({
-      customer_id: ctx.profile.id,
-      facility_id: facility.id,
-      class_id: cls.id,
-      session_id: session.id,
-      start_time: win.startISO,
-      end_time: win.endISO,
-      total_price: bookingTotalPrice(facility.hourly_rate, win.startISO, win.endISO),
-      status: "confirmed",
-    });
-
-  if (bookingError) {
-    // Roll the session back so the two rows never drift apart.
-    await ctx.supabase.schema("public").from("class_sessions").delete().eq("id", session.id);
-    return failure(friendlyDb(bookingError, "Facility booking"));
-  }
+  const insertError = await insertSessionBooking(ctx, {
+    classId: cls.id,
+    facilityId: facility.id,
+    hourlyRate: facility.hourly_rate,
+    startISO: win.startISO,
+    endISO: win.endISO,
+  });
+  if (insertError) return insertError;
 
   revalidateTrainerViews();
   return success("Session scheduled and facility booked");
 }
 
-export async function updateSessionAction(
-  sessionId: string,
-  input: z.input<typeof sessionSchema>,
+/**
+ * Creates a batch of sessions from an explicit list of dates (the client turns a
+ * weekly pattern or hand-picked dates into exactly 4 occurrences). A date that is
+ * already booked, under maintenance or in the past is skipped and reported
+ * instead of failing the whole batch.
+ */
+export async function createSessionBatchAction(
+  input: z.input<typeof sessionBatchSchema>,
 ): Promise<ActionResult> {
   const ctx = await requireTrainerRecord();
-  const parsed = sessionSchema.safeParse(input);
+  const parsed = sessionBatchSchema.safeParse(input);
   if (!parsed.success) {
     return failure("Check the form fields.", zodFieldErrors(parsed.error));
   }
-  const win = sessionWindow(parsed.data);
-
-  const { data: session } = await ctx.supabase
-    .schema("public")
-    .from("class_sessions")
-    .select("id, class_id, session_status")
-    .eq("id", sessionId)
-    .maybeSingle();
-  if (!session) return failure("Session not found.");
+  const values = parsed.data;
 
   const { data: cls } = await ctx.supabase
     .schema("public")
     .from("sports_classes")
-    .select("id, capacity, status, trainer_id")
-    .eq("id", session.class_id)
+    .select("id, status, capacity")
+    .eq("id", values.classId)
     .eq("trainer_id", ctx.trainer.id)
     .maybeSingle();
-  if (!cls) return failure("Session not found in your classes.");
-
-  // The facility comes from the new booking (new sessions) — reschedule may
-  // also move the booking to another facility.
-  const { data: booking } = await ctx.supabase
-    .schema("public")
-    .from("facility_bookings")
-    .select("id, facility_id")
-    .eq("session_id", sessionId)
-    .maybeSingle();
+  if (!cls) return failure("Class not found in your classes.");
+  if (cls.status !== "active") {
+    return failure("Archived classes cannot schedule sessions.");
+  }
 
   const { data: facility } = await ctx.supabase
     .schema("public")
     .from("facilities")
     .select("id, status, capacity, hourly_rate")
-    .eq("id", win.facilityId)
+    .eq("id", values.facilityId)
     .maybeSingle();
   if (!facility || facility.status !== "available") {
     return failure("That facility is not available for booking right now.");
@@ -378,46 +409,73 @@ export async function updateSessionAction(
     return failure(`Class capacity is above the facility limit of ${facility.capacity}.`);
   }
 
-  const conflict = await assertSessionWindowFree(ctx, win, {
-    facilityId: facility.id,
-    classId: cls.id,
-    sessionId,
-  });
-  if (conflict) return conflict;
-
-  const { error } = await ctx.supabase
-    .schema("public")
-    .from("class_sessions")
-    .update({
-      start_time: win.startISO,
-      end_time: win.endISO,
-      session_status: session.session_status as "scheduled" | "completed" | "cancelled",
-    })
-    .eq("id", sessionId);
-
-  if (error) return failure(friendlyDb(error, "Session"));
-
-  // Keep the linked booking in step with the rescheduled session.
-  const bookingUpdate = {
-    facility_id: facility.id,
-    start_time: win.startISO,
-    end_time: win.endISO,
-    total_price: bookingTotalPrice(facility.hourly_rate, win.startISO, win.endISO),
-    status: session.session_status === "cancelled" ? ("cancelled" as const) : ("confirmed" as const),
-  };
-  if (booking) {
-    await ctx.supabase.schema("public").from("facility_bookings").update(bookingUpdate).eq("id", booking.id);
-  } else if (session.session_status !== "cancelled") {
-    // Legacy session without a booking: create one now.
-    await ctx.supabase.schema("public").from("facility_bookings").insert({
-      ...bookingUpdate,
-      customer_id: ctx.profile.id,
-      class_id: cls.id,
-      session_id: sessionId,
-    });
+  // Deduplicate by date (keep the first entry), then sort chronologically.
+  const byDate = new Map<string, (typeof values.occurrences)[number]>();
+  for (const occurrence of values.occurrences) {
+    if (!byDate.has(occurrence.date)) byDate.set(occurrence.date, occurrence);
   }
+  const occurrences = [...byDate.values()].sort((a, b) =>
+    a.date.localeCompare(b.date),
+  );
+
+  const created: string[] = [];
+  const skipped: string[] = [];
+  const now = Date.now();
+
+  for (const occurrence of occurrences) {
+    const startISO = combineLocalDateTime(occurrence.date, occurrence.startTime);
+    const endISO = combineLocalDateTime(occurrence.date, occurrence.endTime);
+    const startTime = new Date(startISO).getTime();
+
+    if (Number.isNaN(startTime) || startTime <= now) {
+      skipped.push(`${shortCalendarDate(occurrence.date)} (already past)`);
+      continue;
+    }
+
+    const conflict = await assertSessionWindowFree(
+      ctx,
+      { startISO, endISO },
+      { facilityId: facility.id, classId: cls.id },
+    );
+    if (conflict) {
+      skipped.push(
+        `${shortCalendarDate(occurrence.date)} (${conflict.ok ? "unavailable" : conflict.error})`,
+      );
+      continue;
+    }
+
+    const insertError = await insertSessionBooking(ctx, {
+      classId: cls.id,
+      facilityId: facility.id,
+      hourlyRate: facility.hourly_rate,
+      startISO,
+      endISO,
+    });
+    if (insertError) {
+      skipped.push(
+        `${shortCalendarDate(occurrence.date)} (${insertError.ok ? "failed" : insertError.error})`,
+      );
+      continue;
+    }
+
+    created.push(occurrence.date);
+  }
+
+  if (!created.length) {
+    return failure(
+      `No sessions were created.${skipped.length ? ` ${skipped.slice(0, 2).join("; ")}.` : ""}`,
+    );
+  }
+
   revalidateTrainerViews();
-  return success("Session updated");
+  revalidatePath(`/trainer/my-classes/${cls.id}`);
+
+  const note = skipped.length
+    ? ` Skipped ${skipped.length}: ${skipped.slice(0, 2).join("; ")}${
+        skipped.length > 2 ? ` +${skipped.length - 2} more` : ""
+      }.`
+    : "";
+  return success(`Created ${created.length} of ${occurrences.length} sessions.${note}`);
 }
 
 export async function cancelSessionAction(sessionId: string): Promise<ActionResult> {
@@ -433,7 +491,7 @@ export async function cancelSessionAction(sessionId: string): Promise<ActionResu
   const { data: cls } = await ctx.supabase
     .schema("public")
     .from("sports_classes")
-    .select("id")
+    .select("id, fee, sessions_per_month")
     .eq("id", session.class_id)
     .eq("trainer_id", ctx.trainer.id)
     .maybeSingle();
@@ -441,6 +499,31 @@ export async function cancelSessionAction(sessionId: string): Promise<ActionResu
 
   if (session.session_status !== "scheduled") {
     return failure("Only scheduled sessions can be cancelled.");
+  }
+
+  // Refund each active enrollee their per-session share before cancelling.
+  const sessionPrice = roundMoney(perSessionPrice(cls.fee, cls.sessions_per_month));
+  const { data: enrollments } = await ctx.supabase
+    .schema("public")
+    .from("class_enrollments")
+    .select("id, customer_id")
+    .eq("class_id", session.class_id)
+    .eq("status", "active");
+
+  let refunded = 0;
+  for (const enrollment of enrollments ?? []) {
+    const { error: refundError } = await ctx.supabase
+      .schema("public")
+      .from("payments")
+      .insert({
+        customer_id: enrollment.customer_id,
+        enrollment_id: enrollment.id,
+        amount: sessionPrice,
+        payment_method: "Refund (session cancelled)",
+        payment_status: "refunded",
+      });
+    if (refundError) return failure(friendlyDb(refundError, "Refund"));
+    refunded += 1;
   }
 
   const { error } = await ctx.supabase
@@ -457,58 +540,13 @@ export async function cancelSessionAction(sessionId: string): Promise<ActionResu
     .update({ status: "cancelled" })
     .eq("session_id", sessionId);
   revalidateTrainerViews();
-  return success("Session cancelled");
+  return success(
+    `Session cancelled${refunded ? ` — RM ${sessionPrice.toFixed(2)} refunded to ${refunded} student(s)` : ""}.`,
+  );
 }
 
-export async function reopenSessionAction(sessionId: string): Promise<ActionResult> {
-  const ctx = await requireTrainerRecord();
-  const { data: session } = await ctx.supabase
-    .schema("public")
-    .from("class_sessions")
-    .select("id, class_id, session_status, start_time, end_time")
-    .eq("id", sessionId)
-    .maybeSingle();
-  if (!session) return failure("Session not found.");
-
-  const { data: cls } = await ctx.supabase
-    .schema("public")
-    .from("sports_classes")
-    .select("id, facility_id, status")
-    .eq("id", session.class_id)
-    .eq("trainer_id", ctx.trainer.id)
-    .maybeSingle();
-  if (!cls) return failure("Session not found in your classes.");
-  if (session.session_status !== "cancelled") {
-    return failure("Only cancelled sessions can be reopened.");
-  }
-
-  const { data: booking } = await ctx.supabase
-    .schema("public")
-    .from("facility_bookings")
-    .select("id, facility_id")
-    .eq("session_id", sessionId)
-    .maybeSingle();
-  const facilityId = booking?.facility_id ?? cls.facility_id;
-  if (!facilityId) return failure("This session has no facility booked. Reschedule it with a facility instead.");
-
-  const conflict = await assertSessionWindowFree(
-    ctx,
-    { startISO: session.start_time, endISO: session.end_time },
-    { facilityId, classId: cls.id, sessionId },
-  );
-  if (conflict) return conflict;
-
-  const { error } = await ctx.supabase
-    .schema("public")
-    .from("class_sessions")
-    .update({ session_status: "scheduled" })
-    .eq("id", sessionId);
-  if (error) return failure(friendlyDb(error, "Session"));
-  if (booking) {
-    await ctx.supabase.schema("public").from("facility_bookings").update({ status: "confirmed" }).eq("id", booking.id);
-  }
-  revalidateTrainerViews();
-  return success("Session re-activated");
+export async function reopenSessionAction(_sessionId: string): Promise<ActionResult> {
+  return failure("Cancelled sessions cannot be re-activated. Schedule a new batch instead.");
 }
 
 /* ------------------------------- Inquiries -------------------------------- */

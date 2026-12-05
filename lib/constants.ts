@@ -49,6 +49,9 @@ export const ADMIN_EMAIL_DOMAIN = "unitysport.com";
 
 export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 
+/** Every class-scheduling batch creates exactly this many sessions. */
+export const SCHEDULE_BATCH_SIZE = 4;
+
 /* ---------------------------- Facility booking ---------------------------- */
 
 export const MAX_BOOKING_HOURS = 3;

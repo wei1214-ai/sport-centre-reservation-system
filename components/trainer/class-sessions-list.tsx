@@ -34,7 +34,12 @@ export function ClassSessionsList({
   facilities,
 }: {
   groups: { upcoming: SessionRowData[]; past: SessionRowData[]; cancelled: SessionRowData[] };
-  classOptions: { id: string; title: string; status: string }[];
+  classOptions: {
+    id: string;
+    title: string;
+    status: string;
+    monthlyFee?: number;
+  }[];
   facilities: FacilityOption[];
 }) {
   const router = useRouter();
@@ -83,7 +88,7 @@ export function ClassSessionsList({
           ? "Schedule the next session when the class is ready to run."
           : "Create a class first, then schedule its sessions."
       }
-      action={<SessionDialog mode="create" classes={classOptions} facilities={facilities} triggerLabel="Schedule session" triggerSize="sm" />}
+      action={<SessionDialog mode="create" classes={classOptions} facilities={facilities} triggerLabel="Schedule sessions" triggerSize="sm" />}
     />
   );
 

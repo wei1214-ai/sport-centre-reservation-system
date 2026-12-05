@@ -75,10 +75,15 @@ export default async function ClassDetailPage({
           <ClassStatusMenu classId={cls.id} status={cls.status} />
           <SessionDialog
             mode="create"
-            classes={[{ id: cls.id, title: cls.title, status: cls.status }]}
+            classes={[{
+              id: cls.id,
+              title: cls.title,
+              status: cls.status,
+              monthlyFee: cls.fee,
+            }]}
             facilities={facilities.map((f) => ({ id: f.id, name: f.name, capacity: f.capacity, hourlyRate: f.hourly_rate }))}
             defaultClassId={cls.id}
-            triggerLabel="Schedule session"
+            triggerLabel="Schedule sessions"
             triggerSize="sm"
           />
           <ClassDialog
@@ -171,7 +176,7 @@ export default async function ClassDetailPage({
             className="border-dashed"
             title="No upcoming sessions"
             description="Schedule the next session to keep this class running."
-            action={<SessionDialog mode="create" classes={[{ id: cls.id, title: cls.title, status: cls.status }]} facilities={facilities.map((f) => ({ id: f.id, name: f.name, capacity: f.capacity, hourlyRate: f.hourly_rate }))} defaultClassId={cls.id} triggerLabel="Schedule session" triggerSize="sm" />}
+            action={<SessionDialog mode="create" classes={[{ id: cls.id, title: cls.title, status: cls.status, monthlyFee: cls.fee }]} facilities={facilities.map((f) => ({ id: f.id, name: f.name, capacity: f.capacity, hourlyRate: f.hourly_rate }))} defaultClassId={cls.id} triggerLabel="Schedule sessions" triggerSize="sm" />}
           />
         )}
       </section>

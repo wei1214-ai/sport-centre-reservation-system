@@ -8,6 +8,7 @@ import {
   FITNESS_LEVELS,
   GENDERS,
   INQUIRY_STATUSES,
+  SCHEDULE_BATCH_SIZE,
   SPORT_TYPES,
   USER_ROLES,
 } from "@/lib/constants";
@@ -457,6 +458,92 @@ export function sessionWindow(val: z.infer<typeof sessionSchema>): SessionWindow
     endISO: combineLocalDateTime(val.date, val.endTime),
   };
 }
+
+/** Batch scheduling form: either a weekly pattern (weekdays + one time) or
+ * hand-picked calendar dates. Every batch is exactly SCHEDULE_BATCH_SIZE
+ * sessions (4), and one fixed time applies to the whole batch.
+ */
+export const sessionBatchFormSchema = z
+  .object({
+    classId: idString("Select a class"),
+    facilityId: idString("Select a facility"),
+    mode: z.enum(["weekly", "calendar"]),
+    startTime: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/, "Pick a start time"),
+    endTime: z
+      .string()
+      .regex(/^\d{2}:\d{2}$/, "Pick an end time"),
+    /** Anchor date for the weekly pattern (`yyyy-MM-dd`). */
+    startDate: z.string(),
+    /** 0 = Sunday … 6 = Saturday. */
+    weekdays: z.array(z.coerce.number().int().min(0).max(6)),
+    /** Hand-picked dates for calendar mode (`yyyy-MM-dd`). */
+    dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date")),
+  })
+  .superRefine((val, ctx) => {
+    if (val.startTime >= val.endTime) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endTime"],
+        message: "End time must be after start time",
+      });
+    }
+
+    if (val.mode === "weekly") {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(val.startDate)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["startDate"],
+          message: "Pick the first date",
+        });
+      }
+      if (!val.weekdays.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["weekdays"],
+          message: "Pick at least one weekday",
+        });
+      }
+    }
+
+    if (
+      val.mode === "calendar" &&
+      val.dates.length !== SCHEDULE_BATCH_SIZE
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["dates"],
+        message: `Pick exactly ${SCHEDULE_BATCH_SIZE} dates`,
+      });
+    }
+  });
+
+/** One concrete session in a batch — the server only needs date + time. */
+export const sessionOccurrenceSchema = z
+  .object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date"),
+    startTime: z.string().regex(/^\d{2}:\d{2}$/, "Pick a start time"),
+    endTime: z.string().regex(/^\d{2}:\d{2}$/, "Pick an end time"),
+  })
+  .superRefine((val, ctx) => {
+    if (val.startTime >= val.endTime) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endTime"],
+        message: "End time must be after start time",
+      });
+    }
+  });
+
+/** Server action input: the explicit list of sessions to create. */
+export const sessionBatchSchema = z.object({
+  classId: idString("Select a class"),
+  facilityId: idString("Select a facility"),
+  occurrences: z
+    .array(sessionOccurrenceSchema)
+    .length(SCHEDULE_BATCH_SIZE, `Exactly ${SCHEDULE_BATCH_SIZE} sessions are required`),
+});
 
 export const replySchema = z.object({
   inquiryId: idString(),

@@ -27,7 +27,12 @@ export default async function ClassSessionsPage() {
   }));
   const activeClasses = classes
     .filter((c) => c.status === "active")
-    .map((c) => ({ id: c.id, title: c.title, status: c.status }));
+    .map((c) => ({
+      id: c.id,
+      title: c.title,
+      status: c.status,
+      monthlyFee: c.fee,
+    }));
 
   const mapGroup = (rows: Awaited<ReturnType<typeof listTrainerSessions>>): SessionRowData[] =>
     rows.map((row) => ({
@@ -56,7 +61,7 @@ export default async function ClassSessionsPage() {
         subtitle="Sessions reserve their facility — conflicts with bookings and maintenance are rejected server-side."
         slot={
           activeClasses.length ? (
-            <SessionDialog mode="create" classes={activeClasses} facilities={facilityOptions} triggerLabel="Schedule session" />
+            <SessionDialog mode="create" classes={activeClasses} facilities={facilityOptions} triggerLabel="Schedule sessions" />
           ) : (
             <Pill tone="neutral">Create a class first</Pill>
           )
