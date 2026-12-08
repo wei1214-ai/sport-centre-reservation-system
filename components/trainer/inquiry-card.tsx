@@ -76,8 +76,6 @@ export function InquiryCard({ inquiry }: { inquiry: InquiryCardData }) {
         </div>
       </div>
 
-      <p className="line-clamp-2 text-[0.83rem] text-subtle">{inquiry.message}</p>
-
       {inquiry.reply ? (
         <p className="rounded-2xl bg-page px-3.5 py-2.5 text-[0.82rem] text-ink">
           <span className="font-semibold">Your reply · </span>
@@ -182,9 +180,6 @@ function InquiryStatusMenu({
         <DropdownMenuLabel>Set status</DropdownMenuLabel>
         <DropdownMenuItem active={status === "open"} onSelect={() => run("open")}>
           Open
-        </DropdownMenuItem>
-        <DropdownMenuItem active={status === "answered"} onSelect={() => run("answered")}>
-          Answered
         </DropdownMenuItem>
         <DropdownMenuItem active={status === "closed"} onSelect={() => run("closed")}>
           Closed

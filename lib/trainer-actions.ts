@@ -565,13 +565,15 @@ export async function replyToInquiryAction(
   const { data: inquiry } = await ctx.supabase
     .schema("public")
     .from("class_inquiries")
-    .select("id, trainer_id, customer_id")
+    .select("id, trainer_id, customer_id, reply")
     .eq("id", parsed.data.inquiryId)
     .maybeSingle();
   if (!inquiry) return failure("Inquiry not found.");
   if (inquiry.trainer_id !== ctx.trainer.id) {
     return failure("This inquiry is not assigned to you.");
   }
+
+  const replyChanged = inquiry.reply !== parsed.data.reply;
 
   const { error } = await ctx.supabase
     .schema("public")
@@ -580,16 +582,19 @@ export async function replyToInquiryAction(
       reply: parsed.data.reply,
       replied_at: new Date().toISOString(),
       inquiry_status: "answered",
+      source: "trainer",
     })
     .eq("id", parsed.data.inquiryId);
   if (error) return failure(friendlyDb(error, "Reply"));
 
-  await notifyCustomer(ctx.supabase, {
-    userId: inquiry.customer_id,
-    title: "Inquiry answered",
-    message: reply,
-    type: "general",
-  });
+  if (replyChanged) {
+    await notifyCustomer(ctx.supabase, {
+      userId: inquiry.customer_id,
+      title: "Inquiry answered",
+      message: reply,
+      type: "general",
+    });
+  }
 
   revalidatePath("/trainer/inquiries");
   revalidatePath("/trainer");

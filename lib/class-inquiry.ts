@@ -127,7 +127,7 @@ async function loadFacts(supabase: Client, classId: string) {
       : "Trainer FAQ: not provided (equipment, cancellation and refund policy unknown)",
   ].filter((line): line is string => Boolean(line));
 
-  return { cls, facts: lines.join("\n") };
+  return { cls, facts: lines.join("\n"), trainerUserId: trainer?.user_id ?? null };
 }
 
 export async function answerClassQuestion(input: {
@@ -158,12 +158,42 @@ QUESTION:
 ${question}`;
 
   const answer = await askGemini(prompt);
+  const writer = getAdminClient() ?? input.supabase;
   if (answer && !UNKNOWN.test(answer)) {
+    // Persist the AI answer so the customer can revisit it in Inquiries.
+    try {
+      await writer
+        .schema("public")
+        .from("class_inquiries")
+        .insert({
+          class_id: loaded.cls.id,
+          customer_id: input.customerId,
+          trainer_id: loaded.cls.trainer_id,
+          subject: question.slice(0, 80),
+          message: question,
+          reply: answer,
+          inquiry_status: "answered",
+          source: "ai",
+        });
+    } catch {}
     return { answer, escalated: false };
   }
 
   // Could not answer (or the model failed): hand it to the trainer's inbox.
-  const writer = getAdminClient() ?? input.supabase;
+
+  // Re-sending the same question does not create a duplicate open inquiry.
+  const { data: existing } = await writer
+    .schema("public")
+    .from("class_inquiries")
+    .select("id")
+    .eq("class_id", loaded.cls.id)
+    .eq("customer_id", input.customerId)
+    .eq("message", question)
+    .eq("inquiry_status", "open")
+    .limit(1)
+    .maybeSingle();
+  if (existing) return { answer: null, escalated: true };
+
   const { error } = await writer
     .schema("public")
     .from("class_inquiries")
@@ -174,7 +204,23 @@ ${question}`;
       subject: question.slice(0, 80),
       message: question,
       inquiry_status: "open",
+      source: "coach",
     });
+
+  // Best-effort: let the coach know a new inquiry is waiting.
+  if (!error && loaded.trainerUserId) {
+    try {
+      await writer
+        .schema("public")
+        .from("notifications")
+        .insert({
+          user_id: loaded.trainerUserId,
+          title: "New inquiry",
+          message: question.slice(0, 200),
+          notification_type: "general",
+        });
+    } catch {}
+  }
 
   return { answer: null, escalated: !error };
 }
@@ -186,6 +232,7 @@ export type MyInquiry = {
   message: string;
   reply: string | null;
   status: InquiryStatus;
+  source: "ai" | "trainer";
   createdAt: string;
   repliedAt: string | null;
 };
@@ -198,7 +245,7 @@ export async function listMyInquiries(
   const { data: rows } = await supabase
     .schema("public")
     .from("class_inquiries")
-    .select("id, class_id, message, reply, inquiry_status, created_at, replied_at")
+    .select("id, class_id, message, reply, source, inquiry_status, created_at, replied_at")
     .eq("customer_id", customerId)
     .order("created_at", { ascending: false });
 
@@ -218,6 +265,7 @@ export async function listMyInquiries(
     message: row.message,
     reply: row.reply,
     status: row.inquiry_status,
+    source: row.source,
     createdAt: row.created_at,
     repliedAt: row.replied_at,
   }));

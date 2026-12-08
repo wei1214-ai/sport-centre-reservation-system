@@ -19,6 +19,7 @@ export default async function TrainerLayout({ children }: LayoutProps<"/trainer"
         subtitle: "Trainer",
       }}
       logoutAction={logoutAction}
+      notificationsHref="/trainer/notifications"
     >
       {children}
     </AppShell>

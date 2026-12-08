@@ -293,6 +293,7 @@ export interface Database {
           message: string;
           reply: string | null;
           inquiry_status: InquiryStatus;
+          source: "ai" | "trainer";
           created_at: string;
           replied_at: string | null;
         };

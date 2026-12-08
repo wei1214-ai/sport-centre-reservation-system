@@ -60,7 +60,7 @@ export default async function CustomerInquiriesPage() {
               {inquiry.reply ? (
                 <div className="grid gap-1">
                   <p className="text-[0.72rem] font-medium uppercase tracking-wide text-subtle">
-                    Coach reply
+                    {inquiry.source === "ai" ? "Assistant reply" : "Coach reply"}
                   </p>
                   <p className="text-[0.85rem] leading-relaxed text-ink">{inquiry.reply}</p>
                 </div>

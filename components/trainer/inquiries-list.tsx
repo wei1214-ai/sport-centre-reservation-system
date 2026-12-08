@@ -1,20 +1,16 @@
 "use client";
 
-import * as React from "react";
-import { useRouter } from "next/navigation";
-
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs-dialog";
 import { EmptyState } from "@/components/ui/primitives";
 import { InquiryCard, type InquiryCardData } from "@/components/trainer/inquiry-card";
 
 export function InquiriesList({ inquiries }: { inquiries: InquiryCardData[] }) {
-  const router = useRouter();
   const open = inquiries.filter((i) => i.inquiry_status === "open");
   const answered = inquiries.filter((i) => i.inquiry_status === "answered");
   const closed = inquiries.filter((i) => i.inquiry_status === "closed");
 
   return (
-    <Tabs defaultValue="open" onValueChange={() => router.refresh}>
+    <Tabs defaultValue="open">
       <TabsList>
         <TabsTrigger value="open">Open ({open.length})</TabsTrigger>
         <TabsTrigger value="answered">Answered ({answered.length})</TabsTrigger>
