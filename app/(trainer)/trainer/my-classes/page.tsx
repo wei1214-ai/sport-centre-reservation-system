@@ -54,6 +54,7 @@ export default async function MyClassesPage() {
           {classes.map((cls) => {
             const students = enrollmentCounts.get(cls.id) ?? 0;
             const full = students >= cls.capacity;
+            const perSession = formatPrice(perSessionPrice(cls.fee, cls.sessions_per_month ?? 8));
             return (
               <div
                 key={cls.id}
@@ -62,6 +63,10 @@ export default async function MyClassesPage() {
                 <Link href={`/trainer/my-classes/${cls.id}`} className="min-w-0 flex-1">
                   <p className="truncate text-[0.92rem] font-semibold text-ink group-hover:text-brand">
                     {cls.title}
+                  </p>
+                  <p className="mt-0.5 text-[0.76rem] text-subtle">
+                    {cls.sport_type} · {formatPrice(cls.fee)}/month · {perSession}/session · {students}/{cls.capacity} students
+                    {full ? " · Full" : ""}
                   </p>
                   <p className="mt-0.5 text-[0.76rem] text-subtle">
                     {cls.sport_type} ·{" "}

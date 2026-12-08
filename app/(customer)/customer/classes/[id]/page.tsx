@@ -46,7 +46,7 @@ export default async function ClassDetailPage({ params }: { params: Promise<{ id
             {trainerBio ? <p className="text-[0.82rem] text-subtle">{trainerBio}</p> : null}
           </section>
 
-          <AskQuestion classId={c.id} />
+          {c.status === "active" && <AskQuestion classId={c.id} />}
 
           <section className="surface grid gap-3 p-5">
             <h2 className="section-title">Upcoming sessions</h2>

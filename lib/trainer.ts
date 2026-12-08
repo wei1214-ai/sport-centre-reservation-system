@@ -1,5 +1,4 @@
 import "server-only";
-import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -52,11 +51,6 @@ export async function requireTrainerRecord(): Promise<
 
 /* ----------------------------- Read helpers ------------------------------ */
 
-export const getTrainerById = cache(async (supabase: SupabaseClient<Database>, id: string) => {
-  const { data } = await supabase.schema("public").from("trainers").select("*").eq("id", id).maybeSingle();
-  return data ?? null;
-});
-
 export async function listTrainerClasses(
   supabase: SupabaseClient<Database>,
   trainerId: string,
@@ -104,7 +98,7 @@ export async function listTrainerSessions(
   let classQuery = supabase
     .schema("public")
     .from("sports_classes")
-    .select("id")
+    .select("id, title, facility_id")
     .eq("trainer_id", trainerId);
   if (classId) {
     classQuery = classQuery.eq("id", classId);
@@ -136,13 +130,7 @@ export async function listTrainerSessions(
   const { data: sessions } = ordered;
   if (!sessions?.length) return [];
 
-  const { data: classesFull } = await supabase
-    .schema("public")
-    .from("sports_classes")
-    .select("id, title, facility_id")
-    .in("id", [...new Set(sessions.map((s) => s.class_id))]);
-
-  const classMap = new Map(classesFull?.map((c) => [c.id, c]) ?? []);
+  const classMap = new Map(classes?.map((c) => [c.id, c]) ?? []);
 
   // Each session books its facility via facility_bookings (class_id/session_id).
   // Resolve bookingFacilityId per session so lists/details can show the venue.

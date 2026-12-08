@@ -36,6 +36,8 @@ export default async function ClassDetailPage({
         .maybeSingle()).data
     : null;
 
+  const perSession = formatPrice(perSessionPrice(cls.fee, cls.sessions_per_month ?? 8));
+
   const enrollmentRes = await supabase
     .schema("public")
     .from("class_enrollments")
@@ -124,9 +126,9 @@ export default async function ClassDetailPage({
               </span>
             </span>
           }
-          hint={`${formatPrice(perSessionPrice(cls.fee, cls.sessions_per_month ?? 8))}/session`}
+          hint={`${perSession}/session`}
         />
-        <StatBlock label="Sessions/mo" value={cls.sessions_per_month ?? 8} hint={`${formatPrice(perSessionPrice(cls.fee, cls.sessions_per_month ?? 8))} each`} />
+        <StatBlock label="Sessions/mo" value={cls.sessions_per_month ?? 8} hint={`${perSession} each`} />
         <StatBlock label="Difficulty" value={cls.difficulty_level[0].toUpperCase() + cls.difficulty_level.slice(1)} hint={cls.status} />
       </div>
 

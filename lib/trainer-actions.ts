@@ -307,6 +307,56 @@ async function insertSessionBooking(
   return null;
 }
 
+/** Resolve class/facility, check overlap, then insert session + facility booking. Returns null on success. */
+async function scheduleSingleSession(
+  ctx: Awaited<ReturnType<typeof requireTrainerRecord>>,
+  params: {
+    classId: string;
+    facilityId: string;
+    startISO: string;
+    endISO: string;
+  },
+): Promise<ActionResult | null> {
+  const { supabase } = ctx;
+  const { classId, facilityId, startISO, endISO } = params;
+
+  const { data: cls } = await supabase
+    .schema("public")
+    .from("sports_classes")
+    .select("id, status, capacity")
+    .eq("id", classId)
+    .eq("trainer_id", ctx.trainer.id)
+    .maybeSingle();
+  if (!cls) return failure("Class not found in your classes.");
+  if (cls.status !== "active") {
+    return failure("Archived classes cannot schedule sessions.");
+  }
+
+  const { data: facility } = await supabase
+    .schema("public")
+    .from("facilities")
+    .select("id, status, capacity, hourly_rate")
+    .eq("id", facilityId)
+    .maybeSingle();
+  if (!facility || facility.status !== "available") {
+    return failure("That facility is not available for booking right now.");
+  }
+  if ((facility.capacity ?? 0) > 0 && cls.capacity > facility.capacity!) {
+    return failure(`Class capacity is above the facility limit of ${facility.capacity}.`);
+  }
+
+  const conflict = await assertSessionWindowFree(ctx, { startISO, endISO }, { facilityId, classId });
+  if (conflict) return conflict;
+
+  return insertSessionBooking(ctx, {
+    classId,
+    facilityId,
+    hourlyRate: facility.hourly_rate,
+    startISO,
+    endISO,
+  });
+}
+
 export async function createSessionAction(
   input: z.input<typeof sessionSchema>,
 ): Promise<ActionResult> {
@@ -317,49 +367,15 @@ export async function createSessionAction(
   }
   const win = sessionWindow(parsed.data);
 
-  // The class must be one of this trainer's own classes.
-  const { data: cls } = await ctx.supabase
-    .schema("public")
-    .from("sports_classes")
-    .select("id, status, capacity")
-    .eq("id", parsed.data.classId)
-    .eq("trainer_id", ctx.trainer.id)
-    .maybeSingle();
-  if (!cls) return failure("Class not found in your classes.");
-  if (cls.status !== "active") {
-    return failure("Archived classes cannot schedule sessions.");
-  }
-
   const start = new Date(win.startISO);
   if (Number.isNaN(start.getTime())) return failure("Invalid date or time.");
   if (start.getTime() < Date.now()) {
     return failure("The session start time must be in the future.");
   }
 
-  // The trainer picks the facility at scheduling time and books it.
-  const { data: facility } = await ctx.supabase
-    .schema("public")
-    .from("facilities")
-    .select("id, status, capacity, hourly_rate")
-    .eq("id", win.facilityId)
-    .maybeSingle();
-  if (!facility || facility.status !== "available") {
-    return failure("That facility is not available for booking right now.");
-  }
-  if ((facility.capacity ?? 0) > 0 && cls.capacity > facility.capacity!) {
-    return failure(`Class capacity is above the facility limit of ${facility.capacity}.`);
-  }
-
-  const conflict = await assertSessionWindowFree(ctx, win, {
-    facilityId: facility.id,
-    classId: cls.id,
-  });
-  if (conflict) return conflict;
-
-  const insertError = await insertSessionBooking(ctx, {
-    classId: cls.id,
-    facilityId: facility.id,
-    hourlyRate: facility.hourly_rate,
+  const insertError = await scheduleSingleSession(ctx, {
+    classId: parsed.data.classId,
+    facilityId: parsed.data.facilityId,
     startISO: win.startISO,
     endISO: win.endISO,
   });
@@ -385,31 +401,6 @@ export async function createSessionBatchAction(
   }
   const values = parsed.data;
 
-  const { data: cls } = await ctx.supabase
-    .schema("public")
-    .from("sports_classes")
-    .select("id, status, capacity")
-    .eq("id", values.classId)
-    .eq("trainer_id", ctx.trainer.id)
-    .maybeSingle();
-  if (!cls) return failure("Class not found in your classes.");
-  if (cls.status !== "active") {
-    return failure("Archived classes cannot schedule sessions.");
-  }
-
-  const { data: facility } = await ctx.supabase
-    .schema("public")
-    .from("facilities")
-    .select("id, status, capacity, hourly_rate")
-    .eq("id", values.facilityId)
-    .maybeSingle();
-  if (!facility || facility.status !== "available") {
-    return failure("That facility is not available for booking right now.");
-  }
-  if ((facility.capacity ?? 0) > 0 && cls.capacity > facility.capacity!) {
-    return failure(`Class capacity is above the facility limit of ${facility.capacity}.`);
-  }
-
   // Deduplicate by date (keep the first entry), then sort chronologically.
   const byDate = new Map<string, (typeof values.occurrences)[number]>();
   for (const occurrence of values.occurrences) {
@@ -433,28 +424,15 @@ export async function createSessionBatchAction(
       continue;
     }
 
-    const conflict = await assertSessionWindowFree(
-      ctx,
-      { startISO, endISO },
-      { facilityId: facility.id, classId: cls.id },
-    );
-    if (conflict) {
-      skipped.push(
-        `${shortCalendarDate(occurrence.date)} (${(conflict as { error?: string }).error ?? "unavailable"})`,
-      );
-      continue;
-    }
-
-    const insertError = await insertSessionBooking(ctx, {
-      classId: cls.id,
-      facilityId: facility.id,
-      hourlyRate: facility.hourly_rate,
+    const insertError = await scheduleSingleSession(ctx, {
+      classId: values.classId,
+      facilityId: values.facilityId,
       startISO,
       endISO,
     });
     if (insertError) {
       skipped.push(
-        `${shortCalendarDate(occurrence.date)} (${insertError.ok ? "failed" : insertError.error})`,
+        `${shortCalendarDate(occurrence.date)} (${(insertError as { error?: string }).error ?? "unavailable"})`,
       );
       continue;
     }
@@ -469,7 +447,7 @@ export async function createSessionBatchAction(
   }
 
   revalidateTrainerViews();
-  revalidatePath(`/trainer/my-classes/${cls.id}`);
+  revalidatePath(`/trainer/my-classes/${values.classId}`);
 
   const note = skipped.length
     ? ` Skipped ${skipped.length}: ${skipped.slice(0, 2).join("; ")}${
@@ -609,6 +587,19 @@ export async function setInquiryStatusAction(
   const ctx = await requireTrainerRecord();
   const parsed = inquiryStatusSchema.safeParse({ inquiryId, status });
   if (!parsed.success) return failure("Invalid status.");
+
+  if (parsed.data.status === "answered") {
+    const { data: existing } = await ctx.supabase
+      .schema("public")
+      .from("class_inquiries")
+      .select("reply")
+      .eq("id", parsed.data.inquiryId)
+      .eq("trainer_id", ctx.trainer.id)
+      .maybeSingle();
+    if (!existing?.reply) {
+      return failure("Cannot mark as answered without a reply.");
+    }
+  }
 
   const { data } = await ctx.supabase
     .schema("public")
