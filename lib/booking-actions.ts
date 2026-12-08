@@ -9,6 +9,7 @@ import { requireActiveProfile, requireRole } from "@/lib/auth";
 import { getFacilityBusyWindows, type BusyWindow } from "@/lib/booking";
 import { PAYMENT_METHODS } from "@/lib/constants";
 import { combineLocalDateTime } from "@/lib/format";
+import { sendBookingReminderIfSoon } from "@/lib/reminders";
 import { callRpc } from "@/lib/rpc";
 import {
   MAX_BOOKING_MINUTES,
@@ -186,6 +187,14 @@ export async function createBookingAction(
   if (!payment.ok || paymentError) {
     await supabase.schema("public").from("facility_bookings").delete().eq("id", booking.id);
     return failure("Payment failed, so the booking was not made.");
+  }
+
+  // Anyone booking after the 09:00 cron run still gets a reminder for a slot
+  // that starts within 24 hours. A reminder failure never blocks the booking.
+  try {
+    await sendBookingReminderIfSoon(booking.id);
+  } catch {
+    // Intentionally ignored — see comment above.
   }
 
   refresh(slot.facilityId);

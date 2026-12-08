@@ -295,6 +295,24 @@ export interface Database {
         Insert: Partial<Omit<Database["public"]["Tables"]["attendance"]["Row"], "id">>;
         Update: Partial<Database["public"]["Tables"]["attendance"]["Insert"]>;
       };
+      /** One row per reminder already emailed, used to avoid duplicates. */
+      email_reminders: {
+        Row: {
+          id: string;
+          kind: "booking" | "class_session";
+          target_id: string;
+          customer_id: string;
+          sent_at: string;
+        };
+        Insert: {
+          id?: string;
+          kind: "booking" | "class_session";
+          target_id: string;
+          customer_id: string;
+          sent_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["email_reminders"]["Insert"]>;
+      };
       chat_rooms: {
         Row: {
           id: string;
