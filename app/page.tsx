@@ -178,7 +178,7 @@ export default async function HomePage() {
                 </h3>
                 <p className="mt-1.5 text-[0.84rem] leading-relaxed text-subtle">
                   Create classes, schedule sessions and book the facility in one
-                  flow — attendance and announcements included.
+                  flow — attendance tracking included.
                 </p>
               </div>
               <ArrowUpRight className="mt-1 size-4 shrink-0 text-subtle transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />

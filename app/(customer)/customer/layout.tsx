@@ -20,6 +20,7 @@ export default async function CustomerLayout({
           .join(""),
       }}
       logoutAction={logoutAction}
+      notificationsHref="/customer/notifications"
     >
       {children}
     </AppShell>

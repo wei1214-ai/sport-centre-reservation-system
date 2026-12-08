@@ -18,8 +18,6 @@ export type EnrollmentStatus = "active" | "withdrawn" | "completed";
 export type PaymentStatus = "pending" | "paid" | "failed" | "refunded";
 export type AttendanceStatus = "present" | "absent" | "late";
 export type InquiryStatus = "open" | "answered" | "closed";
-export type MessageScheme = "message" | "announcement";
-export type MembershipStatus = "active" | "expired" | "cancelled";
 export type NotificationType =
   | "general"
   | "booking"
@@ -110,36 +108,6 @@ export interface Database {
         };
         Update: Partial<Database["public"]["Tables"]["customer_fitness_profiles"]["Insert"]>;
       };
-      membership_tiers: {
-        Row: {
-          id: string;
-          name: string;
-          price: number;
-          duration_days: number;
-          description: string | null;
-          benefits: string[] | null;
-          is_active: boolean;
-          created_at: string;
-        };
-        Insert: Partial<Omit<Database["public"]["Tables"]["membership_tiers"]["Row"], "id" | "created_at">> & {
-          name: string;
-          price: number;
-        };
-        Update: Partial<Database["public"]["Tables"]["membership_tiers"]["Insert"]>;
-      };
-      customer_memberships: {
-        Row: {
-          id: string;
-          customer_id: string;
-          membership_tier_id: string;
-          start_date: string;
-          end_date: string;
-          status: MembershipStatus;
-          created_at: string;
-        };
-        Insert: Partial<Omit<Database["public"]["Tables"]["customer_memberships"]["Row"], "id" | "created_at">>;
-        Update: Partial<Database["public"]["Tables"]["customer_memberships"]["Insert"]>;
-      };
       trainers: {
         Row: {
           id: string;
@@ -204,6 +172,8 @@ export interface Database {
           fee: number;
           /** Sessions per month; per-session price = fee / sessions_per_month. */
           sessions_per_month: number;
+          /** Free-text FAQ the trainer writes; used by the class inquiry assistant. */
+          faq_notes: string | null;
           status: ClassStatus;
           created_at: string;
         };
@@ -313,27 +283,6 @@ export interface Database {
         };
         Update: Partial<Database["public"]["Tables"]["email_reminders"]["Insert"]>;
       };
-      chat_rooms: {
-        Row: {
-          id: string;
-          class_id: string;
-          created_at: string;
-        };
-        Insert: Partial<Omit<Database["public"]["Tables"]["chat_rooms"]["Row"], "id" | "created_at">>;
-        Update: Partial<Database["public"]["Tables"]["chat_rooms"]["Insert"]>;
-      };
-      chat_messages: {
-        Row: {
-          id: string;
-          chat_room_id: string;
-          sender_id: string | null;
-          message: string;
-          message_type: MessageScheme;
-          created_at: string;
-        };
-        Insert: Partial<Omit<Database["public"]["Tables"]["chat_messages"]["Row"], "id" | "created_at">>;
-        Update: Partial<Database["public"]["Tables"]["chat_messages"]["Insert"]>;
-      };
       class_inquiries: {
         Row: {
           id: string;
@@ -407,8 +356,6 @@ export interface Database {
 
 export type UserProfile = Database["public"]["Tables"]["user_profiles"]["Row"];
 export type CustomerFitnessProfile = Database["public"]["Tables"]["customer_fitness_profiles"]["Row"];
-export type MembershipTier = Database["public"]["Tables"]["membership_tiers"]["Row"];
-export type CustomerMembership = Database["public"]["Tables"]["customer_memberships"]["Row"];
 export type Trainer = Database["public"]["Tables"]["trainers"]["Row"];
 export type Facility = Database["public"]["Tables"]["facilities"]["Row"];
 export type FacilityMaintenance = Database["public"]["Tables"]["facility_maintenance"]["Row"];
@@ -418,8 +365,6 @@ export type FacilityBooking = Database["public"]["Tables"]["facility_bookings"][
 export type ClassEnrollment = Database["public"]["Tables"]["class_enrollments"]["Row"];
 export type Payment = Database["public"]["Tables"]["payments"]["Row"];
 export type Attendance = Database["public"]["Tables"]["attendance"]["Row"];
-export type ChatRoom = Database["public"]["Tables"]["chat_rooms"]["Row"];
-export type ChatMessage = Database["public"]["Tables"]["chat_messages"]["Row"];
 export type ClassInquiry = Database["public"]["Tables"]["class_inquiries"]["Row"];
 export type TrainingPlan = Database["public"]["Tables"]["training_plans"]["Row"];
 export type Notification = Database["public"]["Tables"]["notifications"]["Row"];

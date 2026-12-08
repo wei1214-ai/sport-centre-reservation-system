@@ -21,6 +21,8 @@ export type ClassFormValues = {
   title: string;
   sportType: (typeof SPORT_TYPES)[number];
   description: string;
+  /** Free-text answers the inquiry assistant may use (equipment, policies…). */
+  faqNotes: string;
   difficulty: (typeof CLASS_DIFFICULTIES)[number];
   capacity: number;
   /** Monthly class fee in RM, set by the trainer. */
@@ -53,6 +55,7 @@ export function ClassDialog({
           title: existing.title,
           sportType: existing.sportType,
           description: existing.description ?? "",
+          faqNotes: existing.faqNotes ?? "",
           difficulty: existing.difficulty,
           capacity: existing.capacity,
           fee: existing.fee,
@@ -63,6 +66,7 @@ export function ClassDialog({
           title: "",
           sportType: "Badminton",
           description: "",
+          faqNotes: "",
           difficulty: "beginner",
           capacity: 12,
           fee: 160,
@@ -216,6 +220,17 @@ export function ClassDialog({
               <Textarea
                 placeholder="What students will learn, what to bring…"
                 {...form.register("description")}
+              />
+            </Field>
+            <Field
+              label="FAQ notes (used by the assistant)"
+              className="sm:col-span-2"
+              hint="Equipment, what to bring, cancellation or refund rules. Students' questions are answered from this text."
+              error={form.formState.errors.faqNotes?.message}
+            >
+              <Textarea
+                placeholder="e.g. Rackets and shuttles are provided. Cancel at least 24 hours before a session for a refund."
+                {...form.register("faqNotes")}
               />
             </Field>
           </div>

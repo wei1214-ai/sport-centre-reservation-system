@@ -192,8 +192,8 @@ export async function deleteCustomerAccountAction(input: {
 
   const supabase = await createSupabaseServerClient();
 
-  // One database transaction: remove personal child rows, redact chat content,
-  // then anonymize + deactivate the profile. A failure rolls everything back.
+  // One database transaction: remove personal child rows, then anonymize and
+  // deactivate the profile. A failure rolls everything back.
   const { error } = await supabase.rpc("delete_my_customer_account");
 
   if (error) {

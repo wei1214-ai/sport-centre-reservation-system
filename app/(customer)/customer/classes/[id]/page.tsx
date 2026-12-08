@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { AskQuestion } from "@/components/customer/ask-question";
 import { EnrollPanel } from "@/components/customer/enroll-panel";
 import { StatusPill } from "@/components/shared/status";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,8 @@ export default async function ClassDetailPage({ params }: { params: Promise<{ id
             {c.specialization ? <p className="text-[0.8rem] text-subtle">{c.specialization}</p> : null}
             {trainerBio ? <p className="text-[0.82rem] text-subtle">{trainerBio}</p> : null}
           </section>
+
+          <AskQuestion classId={c.id} />
 
           <section className="surface grid gap-3 p-5">
             <h2 className="section-title">Upcoming sessions</h2>

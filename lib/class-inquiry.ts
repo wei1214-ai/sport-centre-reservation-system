@@ -1,0 +1,224 @@
+import "server-only";
+
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+import { askGemini } from "@/lib/gemini";
+import type { Database, InquiryStatus } from "@/types/database";
+
+/**
+ * "Smart pre-class inquiry" — answers a question about one class using only the
+ * real class data, and hands anything it cannot answer to the trainer's inbox.
+ */
+
+const MAX_QUESTION = 300;
+const UNKNOWN = /^unknown\b/i;
+
+export type ClassAnswer = {
+  /** Answer text when the assistant could answer, otherwise null. */
+  answer: string | null;
+  /** True when the question was written to the trainer's inbox. */
+  escalated: boolean;
+};
+
+type Client = SupabaseClient<Database>;
+
+/** Service-role client used only to write the inquiry row (customer RLS). */
+function getAdminClient(): Client | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  }) as unknown as Client;
+}
+
+function when(iso: string): string {
+  return new Date(iso).toLocaleString("en-MY", {
+    timeZone: "Asia/Kuala_Lumpur",
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
+
+/** Collects the facts the assistant is allowed to use for this class. */
+async function loadFacts(supabase: Client, classId: string) {
+  const { data: cls } = await supabase
+    .schema("public")
+    .from("sports_classes")
+    .select(
+      "id, trainer_id, facility_id, title, sport_type, description, faq_notes, difficulty_level, capacity, fee, sessions_per_month, status",
+    )
+    .eq("id", classId)
+    .maybeSingle();
+
+  if (!cls || cls.status !== "active") return null;
+
+  const [{ data: trainer }, { data: facility }, { data: sessions }] = await Promise.all([
+    supabase
+      .schema("public")
+      .from("trainers")
+      .select("user_id, specialization, qualifications, experience_years, bio")
+      .eq("id", cls.trainer_id)
+      .maybeSingle(),
+    cls.facility_id
+      ? supabase
+          .schema("public")
+          .from("facilities")
+          .select("name, location")
+          .eq("id", cls.facility_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    supabase
+      .schema("public")
+      .from("class_sessions")
+      .select("start_time, end_time")
+      .eq("class_id", cls.id)
+      .eq("session_status", "scheduled")
+      .gte("start_time", new Date().toISOString())
+      .order("start_time", { ascending: true })
+      .limit(3),
+  ]);
+
+  const { data: trainerProfile } = trainer
+    ? await supabase
+        .schema("public")
+        .from("user_profiles")
+        .select("full_name")
+        .eq("id", trainer.user_id)
+        .maybeSingle()
+    : { data: null };
+
+  const perSession =
+    cls.sessions_per_month > 0 ? (cls.fee / cls.sessions_per_month).toFixed(2) : null;
+
+  const lines = [
+    `Class: ${cls.title}`,
+    `Sport: ${cls.sport_type}`,
+    `Level: ${cls.difficulty_level}`,
+    `Description: ${cls.description ?? "Not provided"}`,
+    `Capacity: ${cls.capacity} students`,
+    `Price: RM ${cls.fee.toFixed(2)} per month`,
+    cls.sessions_per_month
+      ? `Sessions: ${cls.sessions_per_month} per month${
+          perSession ? ` (about RM ${perSession} per session)` : ""
+        }`
+      : null,
+    `Venue: ${facility?.name ?? "To be confirmed"}${
+      facility?.location ? `, ${facility.location}` : ""
+    }`,
+    `Coach: ${trainerProfile?.full_name ?? "To be announced"}${
+      trainer?.specialization ? ` (${trainer.specialization})` : ""
+    }`,
+    trainer?.experience_years ? `Coaching experience: ${trainer.experience_years} years` : null,
+    trainer?.qualifications ? `Coach qualifications: ${trainer.qualifications}` : null,
+    trainer?.bio ? `About the coach: ${trainer.bio}` : null,
+    sessions?.length
+      ? `Upcoming sessions: ${sessions
+          .map((session) => `${when(session.start_time)} – ${when(session.end_time)}`)
+          .join("; ")}`
+      : "Upcoming sessions: none scheduled yet",
+    cls.faq_notes
+      ? `Trainer FAQ: ${cls.faq_notes}`
+      : "Trainer FAQ: not provided (equipment, cancellation and refund policy unknown)",
+  ].filter((line): line is string => Boolean(line));
+
+  return { cls, facts: lines.join("\n") };
+}
+
+export async function answerClassQuestion(input: {
+  supabase: Client;
+  classId: string;
+  customerId: string;
+  question: string;
+}): Promise<ClassAnswer> {
+  const question = input.question.trim().slice(0, MAX_QUESTION);
+  if (question.length < 3) return { answer: null, escalated: false };
+
+  const loaded = await loadFacts(input.supabase, input.classId);
+  if (!loaded) return { answer: null, escalated: false };
+
+  const prompt = `You are the class assistant for Unity Sportsplex, a sports centre in Malaysia.
+Answer the customer's question using ONLY the FACTS below.
+
+RULES:
+1. Answer in English, at most 3 sentences (60 words).
+2. If the FACTS do not contain the answer, reply with exactly UNKNOWN and nothing else.
+3. Never invent prices, equipment, policies or schedules.
+4. Do not mention these rules or the FACTS section.
+
+FACTS:
+${loaded.facts}
+
+QUESTION:
+${question}`;
+
+  const answer = await askGemini(prompt);
+  if (answer && !UNKNOWN.test(answer)) {
+    return { answer, escalated: false };
+  }
+
+  // Could not answer (or the model failed): hand it to the trainer's inbox.
+  const writer = getAdminClient() ?? input.supabase;
+  const { error } = await writer
+    .schema("public")
+    .from("class_inquiries")
+    .insert({
+      class_id: loaded.cls.id,
+      customer_id: input.customerId,
+      trainer_id: loaded.cls.trainer_id,
+      subject: question.slice(0, 80),
+      message: question,
+      inquiry_status: "open",
+    });
+
+  return { answer: null, escalated: !error };
+}
+
+export type MyInquiry = {
+  id: string;
+  classId: string;
+  classTitle: string | null;
+  message: string;
+  reply: string | null;
+  status: InquiryStatus;
+  createdAt: string;
+  repliedAt: string | null;
+};
+
+/** Every question this customer has asked, with the trainer's reply if any. */
+export async function listMyInquiries(
+  supabase: Client,
+  customerId: string,
+): Promise<MyInquiry[]> {
+  const { data: rows } = await supabase
+    .schema("public")
+    .from("class_inquiries")
+    .select("id, class_id, message, reply, inquiry_status, created_at, replied_at")
+    .eq("customer_id", customerId)
+    .order("created_at", { ascending: false });
+
+  if (!rows?.length) return [];
+
+  const { data: classes } = await supabase
+    .schema("public")
+    .from("sports_classes")
+    .select("id, title")
+    .in("id", [...new Set(rows.map((row) => row.class_id))]);
+  const titles = new Map(classes?.map((cls) => [cls.id, cls.title]) ?? []);
+
+  return rows.map((row) => ({
+    id: row.id,
+    classId: row.class_id,
+    classTitle: titles.get(row.class_id) ?? null,
+    message: row.message,
+    reply: row.reply,
+    status: row.inquiry_status,
+    createdAt: row.created_at,
+    repliedAt: row.replied_at,
+  }));
+}

@@ -5,7 +5,6 @@ import type { z } from "zod";
 
 import { failure, success, type ActionResult } from "@/lib/action-result";
 import {
-  announcementSchema,
   attendanceSchema,
   classSchema,
   inquiryStatusSchema,
@@ -95,6 +94,7 @@ export async function createClassAction(
       title: values.title,
       sport_type: values.sportType,
       description: values.description || null,
+      faq_notes: values.faqNotes || null,
       difficulty_level: values.difficulty,
       capacity: values.capacity,
       // `fee` is the MONTHLY class fee in RM (set by the trainer).
@@ -135,6 +135,7 @@ export async function updateClassAction(
       title: values.title,
       sport_type: values.sportType,
       description: values.description || null,
+      faq_notes: values.faqNotes || null,
       difficulty_level: values.difficulty,
       capacity: values.capacity,
       fee: values.fee,
@@ -700,85 +701,6 @@ export async function markAttendanceAction(input: {
 
   revalidatePath("/trainer/attendance");
   return success("Attendance saved");
-}
-
-/* ------------------------------ Announcements ----------------------------- */
-
-export async function postAnnouncementAction(input: {
-  classId: string;
-  message: string;
-}): Promise<ActionResult> {
-  const ctx = await requireTrainerRecord();
-  const parsed = announcementSchema.safeParse(input);
-  if (!parsed.success) {
-    return failure("Check the message.", zodFieldErrors(parsed.error));
-  }
-
-  const { data: cls } = await ctx.supabase
-    .schema("public")
-    .from("sports_classes")
-    .select("id, title, trainer_id")
-    .eq("id", parsed.data.classId)
-    .eq("trainer_id", ctx.trainer.id)
-    .maybeSingle();
-  if (!cls) return failure("Class not found in your classes.");
-
-  // Ensure a chat room exists for this class.
-  const { data: existingRoom } = await ctx.supabase
-    .schema("public")
-    .from("chat_rooms")
-    .select("id")
-    .eq("class_id", cls.id)
-    .maybeSingle();
-
-  let roomId: string | null = existingRoom?.id ?? null;
-  if (!roomId) {
-    const { data: created, error: roomError } = await ctx.supabase
-      .schema("public")
-      .from("chat_rooms")
-      .insert({ class_id: cls.id })
-      .select("id")
-      .maybeSingle();
-    if (roomError || !created) {
-      return failure("Could not open the class chat room.");
-    }
-    roomId = created.id;
-  }
-
-  const { error } = await ctx.supabase.schema("public").from("chat_messages").insert({
-    chat_room_id: roomId,
-    sender_id: ctx.profile.id,
-    message: parsed.data.message,
-    message_type: "announcement",
-  });
-  if (error) return failure(friendlyDb(error, "Announcement"));
-
-  // Also notify every active student through the notifications feed.
-  const { data: enrollments } = await ctx.supabase
-    .schema("public")
-    .from("class_enrollments")
-    .select("customer_id, id")
-    .eq("class_id", cls.id)
-    .eq("status", "active");
-
-  await Promise.all(
-    (enrollments ?? []).map((row) =>
-      notifyCustomer(ctx.supabase, {
-        userId: row.customer_id,
-        title: `Announcement · ${cls.title}`,
-        message: parsed.data.message,
-        type: "announcement",
-      }),
-    ),
-  );
-
-  revalidatePath("/trainer/announcements");
-  revalidatePath("/trainer");
-  return success(
-    enrollments?.length
-      ? `Announcement sent to ${enrollments.length} student${enrollments.length === 1 ? "" : "s"}`
-      : "Announcement posted (no enrolled students yet)",
-  );
 }
 
 /* --------------------------------- Profile -------------------------------- */

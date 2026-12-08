@@ -398,6 +398,12 @@ export const classSchema = z.object({
     .max(600, "Keep the description under 600 characters")
     .optional()
     .or(z.literal("")),
+  faqNotes: z
+    .string()
+    .trim()
+    .max(600, "Keep the FAQ under 600 characters")
+    .optional()
+    .or(z.literal("")),
   difficulty: z.enum(CLASS_DIFFICULTIES, "Select a difficulty level"),
   capacity: z.coerce
     .number()
@@ -559,11 +565,6 @@ export const attendanceSchema = z.object({
   sessionId: idString(),
   enrollmentId: idString(),
   status: z.enum(["present", "absent", "late", "not_marked"]),
-});
-
-export const announcementSchema = z.object({
-  classId: idString(),
-  message: z.string().trim().min(3, "Write a message").max(600, "Keep it under 600 characters"),
 });
 
 export const trainerProfileSchema = z.object({

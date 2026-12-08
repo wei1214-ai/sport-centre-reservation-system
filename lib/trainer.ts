@@ -301,59 +301,6 @@ export async function listAttendanceRoster(
   };
 }
 
-export async function listRecentAnnouncements(
-  supabase: SupabaseClient<Database>,
-  trainerId: string,
-): Promise<
-  Array<{
-    id: string;
-    message: string;
-    created_at: string;
-    classTitle: string | null;
-    classId: string;
-  }>
-> {
-  const { data: classes } = await supabase
-    .schema("public")
-    .from("sports_classes")
-    .select("id, title")
-    .eq("trainer_id", trainerId);
-
-  const classMap = new Map(classes?.map((c) => [c.id, c]) ?? []);
-  const classIds = classes?.map((c) => c.id) ?? [];
-  if (!classIds.length) return [];
-
-  const { data: rooms } = await supabase
-    .schema("public")
-    .from("chat_rooms")
-    .select("id, class_id")
-    .in("class_id", classIds);
-
-  if (!rooms?.length) return [];
-  const roomMap = new Map(rooms.map((r) => [r.id, r]));
-
-  const { data: messages } = await supabase
-    .schema("public")
-    .from("chat_messages")
-    .select("id, chat_room_id, message, message_type, created_at")
-    .in("chat_room_id", [...roomMap.keys()])
-    .eq("message_type", "announcement")
-    .order("created_at", { ascending: false })
-    .limit(12);
-
-  return (messages ?? []).map((m) => {
-    const room = roomMap.get(m.chat_room_id);
-    const cls = room ? classMap.get(room.class_id) : undefined;
-    return {
-      id: m.id,
-      message: m.message,
-      created_at: m.created_at,
-      classTitle: cls?.title ?? null,
-      classId: room?.class_id ?? "",
-    };
-  });
-}
-
 export async function listAvailableFacilities(
   supabase: SupabaseClient<Database>,
 ): Promise<Facility[]> {

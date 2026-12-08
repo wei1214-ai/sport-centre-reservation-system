@@ -93,6 +93,7 @@ export default async function ClassDetailPage({
               title: cls.title,
               sportType: cls.sport_type as ClassFormValues["sportType"],
               description: cls.description ?? "",
+              faqNotes: cls.faq_notes ?? "",
               difficulty: cls.difficulty_level,
               capacity: cls.capacity,
               fee: cls.fee,
