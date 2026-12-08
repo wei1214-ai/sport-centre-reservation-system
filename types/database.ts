@@ -200,7 +200,7 @@ export interface Database {
       facility_bookings: {
         Row: {
           id: string;
-          customer_id: string;
+          customer_id: string | null;
           facility_id: string;
           start_time: string;
           end_time: string;
@@ -219,7 +219,7 @@ export interface Database {
           updated_at: string;
         };
         Insert: Partial<Omit<Database["public"]["Tables"]["facility_bookings"]["Row"], "id" | "created_at" | "updated_at">> & {
-          customer_id: string;
+          customer_id: string | null;
           facility_id: string;
           start_time: string;
           end_time: string;

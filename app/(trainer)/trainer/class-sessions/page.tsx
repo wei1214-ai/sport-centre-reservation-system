@@ -8,15 +8,17 @@ export const metadata = { title: "Class sessions" };
 export default async function ClassSessionsPage() {
   const { trainer, supabase } = await requireTrainerRecord();
 
-  const [classes, sessionGroups, facilities] = await Promise.all([
+  const [classes, allSessions, facilities] = await Promise.all([
     listTrainerClasses(supabase, trainer.id),
-    listTrainerSessions(supabase, trainer.id, "upcoming").then(async (upcoming) => ({
-      upcoming,
-      past: await listTrainerSessions(supabase, trainer.id, "past"),
-      cancelled: await listTrainerSessions(supabase, trainer.id, "cancelled"),
-    })),
+    listTrainerSessions(supabase, trainer.id),
     supabase.schema("public").from("facilities").select("id, name, capacity, hourly_rate, status").eq("status", "available").order("name"),
   ]);
+
+  const sessionGroups = {
+    upcoming: allSessions.filter((s) => s.session_status === "scheduled" && new Date(s.end_time) >= new Date()),
+    past: allSessions.filter((s) => s.session_status === "scheduled" && new Date(s.end_time) < new Date()),
+    cancelled: allSessions.filter((s) => s.session_status === "cancelled"),
+  };
 
   const facilityNames = new Map(facilities.data?.map((f) => [f.id, f.name]) ?? []);
   const facilityOptions = (facilities.data ?? []).map((f) => ({

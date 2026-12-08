@@ -50,10 +50,10 @@ export default async function ClassDetailPage({
   );
 
   const [sessions, facilities] = await Promise.all([
-    listTrainerSessions(supabase, trainer.id, "upcoming"),
+    listTrainerSessions(supabase, trainer.id, "upcoming", cls.id),
     listAvailableFacilities(supabase),
   ]);
-  const classSessions = sessions.filter((s) => s.class_id === cls.id).slice(0, 5);
+  const classSessions = sessions.slice(0, 5);
 
   return (
     <div className="grid gap-5">

@@ -288,7 +288,7 @@ async function insertSessionBooking(
     .schema("public")
     .from("facility_bookings")
     .insert({
-      customer_id: ctx.profile.id,
+      customer_id: null,
       facility_id: params.facilityId,
       class_id: params.classId,
       session_id: session.id,
@@ -440,7 +440,7 @@ export async function createSessionBatchAction(
     );
     if (conflict) {
       skipped.push(
-        `${shortCalendarDate(occurrence.date)} (${conflict.ok ? "unavailable" : conflict.error})`,
+        `${shortCalendarDate(occurrence.date)} (${(conflict as { error?: string }).error ?? "unavailable"})`,
       );
       continue;
     }
@@ -535,11 +535,12 @@ export async function cancelSessionAction(sessionId: string): Promise<ActionResu
 
   if (error) return failure(friendlyDb(error, "Session"));
   // Cancelling a session also cancels its facility booking.
-  await ctx.supabase
+  const { error: bookingCancelError } = await ctx.supabase
     .schema("public")
     .from("facility_bookings")
     .update({ status: "cancelled" })
     .eq("session_id", sessionId);
+  if (bookingCancelError) return failure(friendlyDb(bookingCancelError, "Facility booking cancellation"));
   revalidateTrainerViews();
   return success(
     `Session cancelled${refunded ? ` — RM ${sessionPrice.toFixed(2)} refunded to ${refunded} student(s)` : ""}.`,

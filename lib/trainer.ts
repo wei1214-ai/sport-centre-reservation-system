@@ -96,15 +96,20 @@ export async function attachFacilities<
 export async function listTrainerSessions(
   supabase: SupabaseClient<Database>,
   trainerId: string,
-  filter: "upcoming" | "past" | "cancelled",
+  filter?: "upcoming" | "past" | "cancelled",
+  classId?: string,
 ): Promise<Array<ClassSession & { classInfo: Pick<SportsClass, "id" | "title" | "facility_id"> | null; bookingFacilityId?: string | null }>> {
   const now = new Date().toISOString();
 
-  const { data: classes } = await supabase
+  let classQuery = supabase
     .schema("public")
     .from("sports_classes")
     .select("id")
     .eq("trainer_id", trainerId);
+  if (classId) {
+    classQuery = classQuery.eq("id", classId);
+  }
+  const { data: classes } = await classQuery;
 
   const classIds = classes?.map((c) => c.id) ?? [];
   if (!classIds.length) return [];
@@ -115,19 +120,19 @@ export async function listTrainerSessions(
     .select("*")
     .in("class_id", classIds);
 
+  let ascending = true;
   if (filter === "upcoming") {
-    query = query.eq("session_status", "scheduled");
-    query = query.gte("end_time", now);
+    query = query.eq("session_status", "scheduled").gte("end_time", now);
+    ascending = true;
   } else if (filter === "past") {
-    query = query.eq("session_status", "scheduled");
-    query = query.lt("end_time", now);
-  } else {
+    query = query.eq("session_status", "scheduled").lt("end_time", now);
+    ascending = false;
+  } else if (filter === "cancelled") {
     query = query.eq("session_status", "cancelled");
+    ascending = true;
   }
 
-  const ordered = await query.order("start_time", {
-    ascending: filter !== "past",
-  });
+  const ordered = await query.order("start_time", { ascending });
   const { data: sessions } = ordered;
   if (!sessions?.length) return [];
 
