@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Sparkles,
   UserCircle,
   Users,
   X,
@@ -43,6 +44,7 @@ export type CurrentUser = {
 const NAV: Record<UserRole, NavItem[]> = {
   customer: [
     { href: "/customer", label: "Home", icon: Home, exact: true },
+    { href: "/customer/training-plan", label: "My plan", icon: Sparkles },
     { href: "/customer/bookings", label: "My bookings", icon: CalendarCheck },
     { href: "/facilities", label: "Facility Booking", icon: Building2 },
     { href: "/customer/classes", label: "Classes", icon: Dumbbell },

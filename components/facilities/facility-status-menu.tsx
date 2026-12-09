@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, NativeSelect } from "@/components/ui/form-fields";
 import { setFacilityStatusAction } from "@/lib/facility-actions";
-import { localDatePart } from "@/lib/format";
+import { combineLocalDateTime, localDatePart, localTimePart } from "@/lib/format";
 import { useRefresh } from "@/lib/use-refresh";
 import { cn } from "@/lib/utils";
 import type { FacilityStatus } from "@/types/database";
@@ -16,10 +16,11 @@ import type { FacilityStatus } from "@/types/database";
 /**
  * Admin control for the facility status.
  *
- * "Under maintenance" asks for the estimated timeframe, which is stored in the
- * existing facility_maintenance table so the booking grid blocks those days
- * automatically. "Unavailable" asks for a reason, which is shown to every role
- * on the facility details and card.
+ * "Under maintenance" asks for the start/end date and time, which is stored in
+ * the existing facility_maintenance table so the booking grid blocks those days
+ * automatically and the facility reopens when the window ends. "Unavailable"
+ * asks for a reason, which is shown to every role on the facility details and
+ * card.
  */
 
 const STATUS_OPTIONS: Array<{
@@ -37,7 +38,7 @@ const STATUS_OPTIONS: Array<{
   {
     value: "maintenance",
     label: "Under maintenance",
-    hint: "Temporarily closed with an estimated timeframe.",
+    hint: "Temporarily closed between a start and end time.",
     icon: Wrench,
   },
   {
@@ -68,6 +69,16 @@ function dateInput(value: string | null | undefined): string {
   return value ? localDatePart(value) : "";
 }
 
+/** ISO timestamp → HH:mm in the centre timezone (for time inputs). */
+function timeInput(value: string | null | undefined): string {
+  return value ? localTimePart(value) : "";
+}
+
+/** Default maintenance time: the current centre time, minute precision. */
+function defaultTime(): string {
+  return localTimePart(new Date());
+}
+
 /** yyyy-MM-dd → dd/mm/yyyy without timezone parsing. */
 function formatDateInput(value: string): string {
   const [year, month, day] = value.split("-");
@@ -94,7 +105,9 @@ export function FacilityStatusMenu({
 
   const [selected, setSelected] = React.useState<FacilityStatus>(status);
   const [start, setStart] = React.useState("");
+  const [startTime, setStartTime] = React.useState(defaultTime);
   const [end, setEnd] = React.useState("");
+  const [endTime, setEndTime] = React.useState(defaultTime);
   const [note, setNote] = React.useState("");
   const [reasonChoice, setReasonChoice] = React.useState("");
   const [customReason, setCustomReason] = React.useState("");
@@ -107,9 +120,12 @@ export function FacilityStatusMenu({
     (UNAVAILABLE_REASONS as readonly string[]).includes(unavailableReason);
 
   function resetForm() {
+    const nowTime = localTimePart(new Date());
     setSelected(status);
     setStart(maintenance ? dateInput(maintenance.start) : today);
+    setStartTime(maintenance ? timeInput(maintenance.start) : nowTime);
     setEnd(maintenance ? dateInput(maintenance.end) : addDays(7));
+    setEndTime(maintenance ? timeInput(maintenance.end) : nowTime);
     setNote(maintenance?.reason?.trim() ?? "");
     setReasonChoice(
       unavailableReason ? (reasonIsKnown ? unavailableReason : "Others") : "",
@@ -135,12 +151,19 @@ export function FacilityStatusMenu({
 
     if (selected === "maintenance") {
       if (!start) next.maintenanceStart = "Choose a start date";
-      if (!end) next.maintenanceEnd = "Choose an estimated completion date";
-      if (start && end && end < start) {
-        next.maintenanceEnd = "Choose an end date on or after the start date";
-      }
-      if (end && end < today) {
-        next.maintenanceEnd = "Choose today or a later date";
+      if (!startTime) next.maintenanceStartTime = "Choose a start time";
+      if (!end) next.maintenanceEnd = "Choose an end date";
+      if (!endTime) next.maintenanceEndTime = "Choose an end time";
+
+      if (start && startTime && end && endTime) {
+        const startAt = new Date(combineLocalDateTime(start, startTime)).getTime();
+        const endAt = new Date(combineLocalDateTime(end, endTime)).getTime();
+
+        if (endAt <= startAt) {
+          next.maintenanceEndTime = "Choose an end time after the start";
+        } else if (endAt <= Date.now()) {
+          next.maintenanceEndTime = "Choose an end time in the future";
+        }
       }
     }
 
@@ -168,7 +191,9 @@ export function FacilityStatusMenu({
       ...(selected === "maintenance"
         ? {
             maintenanceStart: start,
+            maintenanceStartTime: startTime,
             maintenanceEnd: end,
+            maintenanceEndTime: endTime,
             maintenanceNote: note.trim(),
           }
         : {}),
@@ -227,7 +252,7 @@ export function FacilityStatusMenu({
       <DialogContent
         className="max-w-xl"
         title="Update facility status"
-        description="Choose how this facility is shown to customers and trainers. Maintenance dates and reasons appear on the facility page."
+        description="Choose how this facility is shown to customers and trainers. Maintenance windows and reasons appear on the facility page."
       >
         <form onSubmit={submit} className="grid gap-4" noValidate>
           <div
@@ -276,11 +301,11 @@ export function FacilityStatusMenu({
           {selected === "maintenance" ? (
             <div className="grid gap-3 rounded-2xl border border-line bg-page/50 p-3.5">
               <p className="text-[0.78rem] font-medium text-ink">
-                Estimated maintenance window
+                Maintenance window
               </p>
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Starts" required error={errors.maintenanceStart}>
+                <Field label="Start date" required error={errors.maintenanceStart}>
                   <Input
                     type="date"
                     min={today}
@@ -289,15 +314,25 @@ export function FacilityStatusMenu({
                     onChange={(event) => {
                       setStart(event.target.value);
                       clearError("maintenanceStart");
+                      clearError("maintenanceEndTime");
                     }}
                   />
                 </Field>
 
-                <Field
-                  label="Estimated completion"
-                  required
-                  error={errors.maintenanceEnd}
-                >
+                <Field label="Start time" required error={errors.maintenanceStartTime}>
+                  <Input
+                    type="time"
+                    value={startTime}
+                    data-error={!!errors.maintenanceStartTime}
+                    onChange={(event) => {
+                      setStartTime(event.target.value);
+                      clearError("maintenanceStartTime");
+                      clearError("maintenanceEndTime");
+                    }}
+                  />
+                </Field>
+
+                <Field label="End date" required error={errors.maintenanceEnd}>
                   <Input
                     type="date"
                     min={start || today}
@@ -306,6 +341,20 @@ export function FacilityStatusMenu({
                     onChange={(event) => {
                       setEnd(event.target.value);
                       clearError("maintenanceEnd");
+                      clearError("maintenanceEndTime");
+                    }}
+                  />
+                </Field>
+
+                <Field label="End time" required error={errors.maintenanceEndTime}>
+                  <Input
+                    type="time"
+                    min={end === start ? startTime : undefined}
+                    value={endTime}
+                    data-error={!!errors.maintenanceEndTime}
+                    onChange={(event) => {
+                      setEndTime(event.target.value);
+                      clearError("maintenanceEndTime");
                     }}
                   />
                 </Field>
@@ -328,9 +377,10 @@ export function FacilityStatusMenu({
               </Field>
 
               <p className="text-[0.72rem] leading-relaxed text-subtle">
-                {start && end
-                  ? `Bookings are blocked from ${formatDateInput(start)} to ${formatDateInput(end)}.`
-                  : "Choose the first and last day the facility is closed."}
+                {start && startTime && end && endTime
+                  ? `Bookings are blocked from ${formatDateInput(start)} ${startTime} to ${formatDateInput(end)} ${endTime}. The facility reopens automatically when the window ends.`
+                  : "Choose when the maintenance starts and ends."}{" "}
+                Times use the centre&apos;s timezone.
               </p>
             </div>
           ) : null}

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { FACILITY_STATUSES } from "@/lib/constants";
 import { formatDayLabel, formatTimeOnly, localTimePart } from "@/lib/format";
+import { callRpc } from "@/lib/rpc";
 import type { Database, Facility, FacilityStatus } from "@/types/database";
 
 /**
@@ -92,7 +93,7 @@ export function getFacilityAvailability(
       key: "maintenance",
       label: "Under maintenance",
       detail: maintenanceEnd
-        ? `Closed for maintenance until ${formatDayLabel(maintenanceEnd)}. It cannot be booked until then.`
+        ? `Closed for maintenance until ${formatDayLabel(maintenanceEnd)} ${formatTimeOnly(maintenanceEnd)}. It cannot be booked until then.`
         : "Closed for maintenance. It cannot be booked until the status is set back to available.",
       tone: "warning",
     };
@@ -172,10 +173,35 @@ export function normalizeFacilityStatus(value?: string): FacilityStatus | null {
   return FACILITY_STATUSES.find((status) => status === value) ?? null;
 }
 
+/**
+ * Reopens facilities whose maintenance window has ended.
+ *
+ * The status column is stored on the facility, so it has to be flipped back;
+ * this calls a SECURITY DEFINER database function that does it atomically for
+ * every expired window (history rows are kept for audit). Called before the
+ * catalogue reads so the UI self-heals even when the pg_cron job is not
+ * available. A missing function (migration not applied yet) is ignored so
+ * browsing facilities never breaks.
+ */
+export async function releaseExpiredMaintenance(
+  supabase: SupabaseClient<Database>,
+): Promise<number> {
+  const { data, error } = await callRpc<number>(
+    supabase,
+    "release_expired_maintenance",
+  );
+  if (error) return 0;
+  return typeof data === "number" ? data : 0;
+}
+
 export async function listFacilities(
   supabase: SupabaseClient<Database>,
   options: { query?: string; status?: string } = {},
 ): Promise<{ facilities: Facility[]; failed: boolean }> {
+  // A maintenance window that ended while nobody was looking should not keep
+  // the facility closed. The call is a no-op when nothing has expired.
+  await releaseExpiredMaintenance(supabase);
+
   const search = cleanSearch(options.query);
   const status = normalizeFacilityStatus(options.status);
 
@@ -200,6 +226,9 @@ export async function getFacilityById(
   supabase: SupabaseClient<Database>,
   id: string,
 ): Promise<Facility | null> {
+  // Keep the detail/booking view in step with an expiring maintenance window.
+  await releaseExpiredMaintenance(supabase);
+
   const { data } = await supabase
     .schema("public")
     .from("facilities")

@@ -192,7 +192,7 @@ export default async function FacilitiesPage({
         <p className="flex items-center gap-2 text-[0.76rem] text-subtle">
           <Wrench className="size-3.5" />
           Marking a facility under maintenance removes it from trainer scheduling
-          and customer booking immediately.
+          and customer booking until the window ends, then it reopens automatically.
         </p>
       ) : (
         <p className="flex items-center gap-2 text-[0.76rem] text-subtle">

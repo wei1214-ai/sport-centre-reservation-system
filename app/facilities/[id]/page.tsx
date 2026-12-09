@@ -254,9 +254,10 @@ export default async function FacilityDetailPage({
 
           {isAdmin ? (
             <p className="rounded-2xl bg-warning-soft/60 px-4 py-3 text-[0.76rem] leading-relaxed text-warning">
-              Use the Status dialog to set an estimated maintenance window or an
-              unavailability reason. Maintenance dates block trainer scheduling and
-              new bookings until the facility is marked available again.
+              Use the Status dialog to set a maintenance window with a start and
+              end time, or an unavailability reason. Maintenance blocks trainer
+              scheduling and new bookings until the window ends (the facility then
+              reopens automatically) or you mark it available again.
             </p>
           ) : null}
         </section>

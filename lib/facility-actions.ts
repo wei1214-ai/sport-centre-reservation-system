@@ -6,7 +6,11 @@ import { z } from "zod";
 import { failure, success, type ActionResult } from "@/lib/action-result";
 import { requireRole } from "@/lib/auth";
 import { FACILITY_STATUSES } from "@/lib/constants";
-import { combineLocalDateTime, formatDayLabel, localDatePart } from "@/lib/format";
+import {
+  combineLocalDateTime,
+  formatDayLabel,
+  formatTimeOnly,
+} from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { facilitySchema, zodFieldErrors } from "@/lib/validators";
 
@@ -21,15 +25,21 @@ import { facilitySchema, zodFieldErrors } from "@/lib/validators";
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 const statusUpdateSchema = z
   .object({
     status: z.enum(FACILITY_STATUSES, "Select a valid status"),
     maintenanceStart: z.string().regex(DATE_RE, "Choose a start date").optional(),
+    maintenanceStartTime: z
+      .string()
+      .regex(TIME_RE, "Choose a start time")
+      .optional(),
     maintenanceEnd: z
       .string()
-      .regex(DATE_RE, "Choose an estimated completion date")
+      .regex(DATE_RE, "Choose an end date")
       .optional(),
+    maintenanceEndTime: z.string().regex(TIME_RE, "Choose an end time").optional(),
     maintenanceNote: z
       .string()
       .trim()
@@ -52,30 +62,55 @@ const statusUpdateSchema = z
           message: "Choose a start date",
         });
       }
+      if (!value.maintenanceStartTime) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["maintenanceStartTime"],
+          message: "Choose a start time",
+        });
+      }
       if (!value.maintenanceEnd) {
         ctx.addIssue({
           code: "custom",
           path: ["maintenanceEnd"],
-          message: "Choose an estimated completion date",
+          message: "Choose an end date",
+        });
+      }
+      if (!value.maintenanceEndTime) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["maintenanceEndTime"],
+          message: "Choose an end time",
         });
       }
       if (
         value.maintenanceStart &&
+        value.maintenanceStartTime &&
         value.maintenanceEnd &&
-        value.maintenanceEnd < value.maintenanceStart
+        value.maintenanceEndTime
       ) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["maintenanceEnd"],
-          message: "The completion date must be on or after the start date",
-        });
-      }
-      if (value.maintenanceEnd && value.maintenanceEnd < localDatePart(new Date())) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["maintenanceEnd"],
-          message: "Choose today or a later date",
-        });
+        const startAt = combineLocalDateTime(
+          value.maintenanceStart,
+          value.maintenanceStartTime,
+        );
+        const endAt = combineLocalDateTime(
+          value.maintenanceEnd,
+          value.maintenanceEndTime,
+        );
+
+        if (endAt <= startAt) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["maintenanceEndTime"],
+            message: "The end time must be after the start time",
+          });
+        } else if (endAt <= new Date().toISOString()) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["maintenanceEndTime"],
+            message: "Choose an end time in the future",
+          });
+        }
       }
     }
 
@@ -326,14 +361,21 @@ export async function setFacilityStatusAction(
   let maintenanceEnd: string | null = null;
 
   if (status === "maintenance") {
-    maintenanceEnd = combineLocalDateTime(parsed.data.maintenanceEnd!, "23:59");
+    const maintenanceStart = combineLocalDateTime(
+      parsed.data.maintenanceStart!,
+      parsed.data.maintenanceStartTime!,
+    );
+    maintenanceEnd = combineLocalDateTime(
+      parsed.data.maintenanceEnd!,
+      parsed.data.maintenanceEndTime!,
+    );
 
     const { data: window, error: windowError } = await supabase
       .schema("public")
       .from("facility_maintenance")
       .insert({
         facility_id: facilityId,
-        start_time: combineLocalDateTime(parsed.data.maintenanceStart!, "00:00"),
+        start_time: maintenanceStart,
         end_time: maintenanceEnd,
         reason: parsed.data.maintenanceNote?.trim() || "Scheduled maintenance",
       })
@@ -381,7 +423,7 @@ export async function setFacilityStatusAction(
     status === "available"
       ? "Facility marked available"
       : status === "maintenance"
-        ? `Facility under maintenance until ${formatDayLabel(maintenanceEnd)}`
+        ? `Facility under maintenance until ${formatDayLabel(maintenanceEnd)} ${formatTimeOnly(maintenanceEnd)}`
         : "Facility marked unavailable",
   );
 }
