@@ -355,7 +355,7 @@ export const facilitySchema = z
       (value) =>
         typeof value === "string" && value.trim() === "" ? undefined : value,
       z.coerce
-        .number({ error: "Enter a price per hour (0 is allowed)" })
+        .number({ error: "Price per hour is required" })
         .min(0, "Price per hour must be zero or more")
         .max(100000, "Price per hour is too large"),
     ),
