@@ -5,7 +5,6 @@ import type { z } from "zod";
 
 import { failure, success, type ActionResult } from "@/lib/action-result";
 import {
-  attendanceSchema,
   classSchema,
   inquiryStatusSchema,
   replySchema,
@@ -615,91 +614,6 @@ export async function setInquiryStatusAction(
   return success("Inquiry updated");
 }
 
-/* ------------------------------- Attendance ------------------------------- */
-
-export async function markAttendanceAction(input: {
-  sessionId: string;
-  enrollmentId: string;
-  status: "present" | "absent" | "late" | "not_marked";
-}): Promise<ActionResult> {
-  const ctx = await requireTrainerRecord();
-  const parsed = attendanceSchema.safeParse(input);
-  if (!parsed.success) return failure("Invalid attendance update.");
-
-  // The session must belong to one of this trainer's classes.
-  const { data: session } = await ctx.supabase
-    .schema("public")
-    .from("class_sessions")
-    .select("id, class_id")
-    .eq("id", parsed.data.sessionId)
-    .maybeSingle();
-  if (!session) return failure("Session not found.");
-
-  const { data: cls } = await ctx.supabase
-    .schema("public")
-    .from("sports_classes")
-    .select("id, trainer_id")
-    .eq("id", session.class_id)
-    .eq("trainer_id", ctx.trainer.id)
-    .maybeSingle();
-  if (!cls) return failure("Session not found in your classes.");
-
-  // The enrollment must belong to that class.
-  const { data: enrollment } = await ctx.supabase
-    .schema("public")
-    .from("class_enrollments")
-    .select("id, class_id")
-    .eq("id", parsed.data.enrollmentId)
-    .eq("class_id", session.class_id)
-    .maybeSingle();
-  if (!enrollment) return failure("Enrollment not found in this class.");
-
-  if (parsed.data.status === "not_marked") {
-    const { error } = await ctx.supabase
-      .schema("public")
-      .from("attendance")
-      .delete()
-      .eq("session_id", parsed.data.sessionId)
-      .eq("enrollment_id", parsed.data.enrollmentId);
-    if (error) return failure(friendlyDb(error, "Attendance"));
-    revalidatePath("/trainer/attendance");
-    return success("Attendance cleared");
-  }
-
-  const { data: existing } = await ctx.supabase
-    .schema("public")
-    .from("attendance")
-    .select("id")
-    .eq("session_id", parsed.data.sessionId)
-    .eq("enrollment_id", parsed.data.enrollmentId)
-    .maybeSingle();
-
-  const now = new Date().toISOString();
-  if (existing) {
-    const { error } = await ctx.supabase
-      .schema("public")
-      .from("attendance")
-      .update({
-        attendance_status: parsed.data.status,
-        marked_at: now,
-      })
-      .eq("id", existing.id);
-    if (error) return failure(friendlyDb(error, "Attendance"));
-  } else {
-    const { error } = await ctx.supabase.schema("public").from("attendance").insert({
-      session_id: parsed.data.sessionId,
-      enrollment_id: parsed.data.enrollmentId,
-      attendance_status: parsed.data.status,
-      marked_at: now,
-      marked_by: ctx.profile.id,
-    });
-    if (error) return failure(friendlyDb(error, "Attendance"));
-  }
-
-  revalidatePath("/trainer/attendance");
-  return success("Attendance saved");
-}
-
 /* --------------------------------- Profile -------------------------------- */
 
 export async function updateTrainerProfileAction(input: {
@@ -747,4 +661,17 @@ export async function updateTrainerProfileAction(input: {
   revalidatePath("/trainer/profile");
   revalidatePath("/trainer");
   return success("Profile updated");
+}
+
+export async function updateTrainerCertificateAction(certificateUrl: string | null): Promise<ActionResult> {
+  const ctx = await requireTrainerRecord();
+  const { error } = await ctx.supabase
+    .schema("public")
+    .from("trainers")
+    .update({ certificate_url: certificateUrl })
+    .eq("id", ctx.trainer.id);
+  if (error) return failure(friendlyDb(error, "Certificate"));
+  revalidatePath("/trainer/profile");
+  revalidatePath("/trainer");
+  return success(certificateUrl ? "Certificate uploaded" : "Certificate removed");
 }

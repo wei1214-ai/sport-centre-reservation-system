@@ -148,6 +148,7 @@ export type ClassDetail = {
   card: ClassCard;
   sessions: Array<ClassSession & { facilityName: string | null }>;
   trainerBio: string | null;
+  trainerCertificateUrl: string | null;
 };
 
 export async function getClassDetail(
@@ -173,7 +174,7 @@ export async function getClassDetail(
       .eq("session_status", "scheduled")
       .gte("end_time", new Date().toISOString())
       .order("start_time", { ascending: true }),
-    supabase.schema("public").from("trainers").select("bio").eq("id", cls.trainer_id).maybeSingle(),
+    supabase.schema("public").from("trainers").select("bio, certificate_url").eq("id", cls.trainer_id).maybeSingle(),
   ]);
 
   const card = classes.find((c) => c.id === classId);
@@ -202,6 +203,7 @@ export async function getClassDetail(
     card,
     sessions: sessions.map((s) => ({ ...s, facilityName: facilityBySession.get(s.id) || null })),
     trainerBio: trainerRow.data?.bio ?? null,
+    trainerCertificateUrl: trainerRow.data?.certificate_url ?? null,
   };
 }
 

@@ -561,12 +561,6 @@ export const inquiryStatusSchema = z.object({
   status: z.enum(INQUIRY_STATUSES),
 });
 
-export const attendanceSchema = z.object({
-  sessionId: idString(),
-  enrollmentId: idString(),
-  status: z.enum(["present", "absent", "late", "not_marked"]),
-});
-
 export const trainerProfileSchema = z.object({
   fullName: z.string().trim().min(2, "Name is required").max(120),
   phone: z

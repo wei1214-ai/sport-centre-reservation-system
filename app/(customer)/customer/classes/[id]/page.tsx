@@ -19,7 +19,7 @@ export default async function ClassDetailPage({ params }: { params: Promise<{ id
   const supabase = await createSupabaseServerClient();
   const detail = await getClassDetail(supabase, profile.id, id);
   if (!detail) notFound();
-  const { card: c, sessions, trainerBio } = detail;
+  const { card: c, sessions, trainerBio, trainerCertificateUrl } = detail;
 
   return (
     <div className="grid gap-6">
@@ -44,6 +44,16 @@ export default async function ClassDetailPage({ params }: { params: Promise<{ id
             <p className="text-[0.95rem] font-medium text-ink">{c.trainerName ?? "To be announced"}</p>
             {c.specialization ? <p className="text-[0.8rem] text-subtle">{c.specialization}</p> : null}
             {trainerBio ? <p className="text-[0.82rem] text-subtle">{trainerBio}</p> : null}
+            {trainerCertificateUrl && (
+              <a
+                href={trainerCertificateUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-block text-[0.8rem] underline underline-offset-4 text-brand hover:text-brand/80"
+              >
+                View trainer certificate
+              </a>
+            )}
           </section>
 
           {c.status === "active" && <AskQuestion classId={c.id} />}

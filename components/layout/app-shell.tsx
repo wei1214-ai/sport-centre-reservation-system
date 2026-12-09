@@ -11,7 +11,6 @@ import {
   CalendarRange,
   Dumbbell,
   ChevronDown,
-  ClipboardCheck,
   Home,
   LayoutDashboard,
   LogOut,
@@ -49,7 +48,6 @@ const NAV: Record<UserRole, NavItem[]> = {
     { href: "/customer/classes", label: "Classes", icon: Dumbbell },
     { href: "/customer/timetable", label: "Timetable", icon: CalendarRange },
     { href: "/customer/inquiries", label: "Inquiries", icon: MessageSquareText },
-    { href: "/customer/attendance", label: "Attendance", icon: ClipboardCheck },
   ],
   trainer: [
     { href: "/trainer", label: "Home", icon: LayoutDashboard, exact: true },
@@ -57,7 +55,6 @@ const NAV: Record<UserRole, NavItem[]> = {
     { href: "/trainer/my-classes", label: "My classes", icon: BookMarked },
     { href: "/trainer/class-sessions", label: "Sessions", icon: CalendarRange },
     { href: "/trainer/inquiries", label: "Inquiries", icon: MessageSquareText },
-    { href: "/trainer/attendance", label: "Attendance", icon: ClipboardCheck },
   ],
   admin: [
     { href: "/admin", label: "Home", icon: LayoutDashboard, exact: true },
