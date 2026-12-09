@@ -46,7 +46,7 @@ function when(iso: string): string {
 }
 
 /** Collects the facts the assistant is allowed to use for this class. */
-async function loadFacts(supabase: Client, classId: string) {
+async function loadFacts(supabase: Client, classId: string, customerId: string) {
   const { data: cls } = await supabase
     .schema("public")
     .from("sports_classes")
@@ -58,7 +58,8 @@ async function loadFacts(supabase: Client, classId: string) {
 
   if (!cls || cls.status !== "active") return null;
 
-  const [{ data: trainer }, { data: facility }, { data: sessions }] = await Promise.all([
+  const [{ data: trainer }, { data: facility }, { data: sessions }, { data: enrollment }] =
+    await Promise.all([
     supabase
       .schema("public")
       .from("trainers")
@@ -76,13 +77,21 @@ async function loadFacts(supabase: Client, classId: string) {
     supabase
       .schema("public")
       .from("class_sessions")
-      .select("start_time, end_time")
+      .select("id, start_time, end_time")
       .eq("class_id", cls.id)
       .eq("session_status", "scheduled")
       .gte("start_time", new Date().toISOString())
       .order("start_time", { ascending: true })
       .limit(3),
-  ]);
+    supabase
+      .schema("public")
+      .from("class_enrollments")
+      .select("id")
+      .eq("class_id", cls.id)
+      .eq("customer_id", customerId)
+      .eq("status", "active")
+      .maybeSingle(),
+    ]);
 
   const { data: trainerProfile } = trainer
     ? await supabase
@@ -92,6 +101,38 @@ async function loadFacts(supabase: Client, classId: string) {
         .eq("id", trainer.user_id)
         .maybeSingle()
     : { data: null };
+
+  // Venue is only revealed to customers already enrolled in this class.
+  // For them it comes from the session's facility booking (the current model);
+  // the legacy class.facility_id is only a fallback.
+  const enrolled = Boolean(enrollment);
+  let venueName = facility?.name ?? null;
+  let venueLocation = facility?.location ?? null;
+  if (enrolled && sessions?.length) {
+    const { data: sessionBooking } = await supabase
+      .schema("public")
+      .from("facility_bookings")
+      .select("facility_id")
+      .in(
+        "session_id",
+        sessions.map((session) => session.id),
+      )
+      .order("start_time", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (sessionBooking?.facility_id) {
+      const { data: bookedFacility } = await supabase
+        .schema("public")
+        .from("facilities")
+        .select("name, location")
+        .eq("id", sessionBooking.facility_id)
+        .maybeSingle();
+      if (bookedFacility) {
+        venueName = bookedFacility.name;
+        venueLocation = bookedFacility.location;
+      }
+    }
+  }
 
   const perSession =
     cls.sessions_per_month > 0 ? (cls.fee / cls.sessions_per_month).toFixed(2) : null;
@@ -108,9 +149,9 @@ async function loadFacts(supabase: Client, classId: string) {
           perSession ? ` (about RM ${perSession} per session)` : ""
         }`
       : null,
-    `Venue: ${facility?.name ?? "To be confirmed"}${
-      facility?.location ? `, ${facility.location}` : ""
-    }`,
+    enrolled
+      ? `Venue: ${venueName ?? "To be confirmed"}${venueLocation ? `, ${venueLocation}` : ""}`
+      : "Venue: confirmed after enrolment",
     `Coach: ${trainerProfile?.full_name ?? "To be announced"}${
       trainer?.specialization ? ` (${trainer.specialization})` : ""
     }`,
@@ -139,7 +180,7 @@ export async function answerClassQuestion(input: {
   const question = input.question.trim().slice(0, MAX_QUESTION);
   if (question.length < 3) return { answer: null, escalated: false };
 
-  const loaded = await loadFacts(input.supabase, input.classId);
+  const loaded = await loadFacts(input.supabase, input.classId, input.customerId);
   if (!loaded) return { answer: null, escalated: false };
 
   const prompt = `You are the class assistant for Unity Sportsplex, a sports centre in Malaysia.

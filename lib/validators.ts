@@ -551,6 +551,17 @@ export const sessionBatchSchema = z.object({
     .length(SCHEDULE_BATCH_SIZE, `Exactly ${SCHEDULE_BATCH_SIZE} sessions are required`),
 });
 
+/**
+ * New-class flow: class details plus its first batch of sessions at one venue,
+ * created in a single action so a class never exists without its bookings.
+ */
+export const createClassWithSessionsSchema = classSchema.extend({
+  facilityId: idString("Select a facility"),
+  occurrences: z
+    .array(sessionOccurrenceSchema)
+    .length(SCHEDULE_BATCH_SIZE, `Exactly ${SCHEDULE_BATCH_SIZE} sessions are required`),
+});
+
 export const replySchema = z.object({
   inquiryId: idString(),
   reply: z.string().trim().min(1, "Write a reply").max(1000, "Keep the reply under 1000 characters"),

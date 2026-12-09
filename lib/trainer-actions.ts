@@ -6,6 +6,7 @@ import type { z } from "zod";
 import { failure, success, type ActionResult } from "@/lib/action-result";
 import {
   classSchema,
+  createClassWithSessionsSchema,
   inquiryStatusSchema,
   replySchema,
   sessionBatchSchema,
@@ -105,6 +106,93 @@ export async function createClassAction(
   if (error) return failure(friendlyDb(error, "Class"));
   revalidateTrainerViews();
   return success("Class created");
+}
+
+/**
+ * One-step creation: class + its first batch of sessions (each with a facility
+ * booking). The facility is validated before anything is inserted, and if any
+ * session cannot be booked the whole class is rolled back, so a class never
+ * exists without its sessions and bookings.
+ */
+export async function createClassWithSessionsAction(
+  input: z.input<typeof createClassWithSessionsSchema>,
+): Promise<ActionResult> {
+  const ctx = await requireTrainerRecord();
+  const parsed = createClassWithSessionsSchema.safeParse(input);
+  if (!parsed.success) {
+    return failure("Check the form fields.", zodFieldErrors(parsed.error));
+  }
+  const values = parsed.data;
+  const { supabase } = ctx;
+
+  // Validate the venue first, so nothing is created for an unusable facility.
+  const { data: facility } = await supabase
+    .schema("public")
+    .from("facilities")
+    .select("id, name, status, capacity")
+    .eq("id", values.facilityId)
+    .maybeSingle();
+  if (!facility || facility.status !== "available") {
+    return failure("That facility is not available for booking right now.", {
+      facilityId: "That facility is not available for booking right now.",
+    });
+  }
+  if ((facility.capacity ?? 0) > 0 && values.capacity > facility.capacity) {
+    return failure(`Class capacity is above the facility limit of ${facility.capacity}.`, {
+      capacity: `Must be ${facility.capacity} or less for this facility.`,
+      facilityId: `This facility seats ${facility.capacity}.`,
+    });
+  }
+
+  const { data: createdClass, error } = await supabase
+    .schema("public")
+    .from("sports_classes")
+    .insert({
+      trainer_id: ctx.trainer.id,
+      facility_id: null,
+      title: values.title,
+      sport_type: values.sportType,
+      description: values.description || null,
+      faq_notes: values.faqNotes || null,
+      difficulty_level: values.difficulty,
+      capacity: values.capacity,
+      // `fee` is the MONTHLY class fee in RM (set by the trainer).
+      fee: values.fee,
+      sessions_per_month: values.sessionsPerMonth,
+      status: values.status,
+    })
+    .select("id")
+    .maybeSingle();
+
+  if (error || !createdClass) {
+    return failure(error ? friendlyDb(error, "Class") : "Class could not be created.");
+  }
+
+  // Archived classes do not take sessions; create the class on its own.
+  if (values.status !== "active") {
+    revalidateTrainerViews();
+    return success("Class created");
+  }
+
+  const { created, skipped } = await createSessionsForClass(
+    ctx,
+    createdClass.id,
+    values.facilityId,
+    values.occurrences,
+  );
+
+  if (skipped.length) {
+    // Roll back the bookings, sessions and class so nothing half-exists.
+    await supabase.schema("public").from("facility_bookings").delete().eq("class_id", createdClass.id);
+    await supabase.schema("public").from("class_sessions").delete().eq("class_id", createdClass.id);
+    await supabase.schema("public").from("sports_classes").delete().eq("id", createdClass.id);
+    const detail = `${skipped.slice(0, 2).join("; ")}${skipped.length > 2 ? ` +${skipped.length - 2} more` : ""}`;
+    return failure(`Class was not created: not all sessions could be booked. ${detail}.`);
+  }
+
+  revalidateTrainerViews();
+  revalidatePath(`/trainer/my-classes/${createdClass.id}`);
+  return success(`Class created · ${created.length} sessions booked at ${facility.name}`);
 }
 
 export async function updateClassAction(
@@ -390,19 +478,21 @@ export async function createSessionAction(
  * already booked, under maintenance or in the past is skipped and reported
  * instead of failing the whole batch.
  */
-export async function createSessionBatchAction(
-  input: z.input<typeof sessionBatchSchema>,
-): Promise<ActionResult> {
-  const ctx = await requireTrainerRecord();
-  const parsed = sessionBatchSchema.safeParse(input);
-  if (!parsed.success) {
-    return failure("Check the form fields.", zodFieldErrors(parsed.error));
-  }
-  const values = parsed.data;
+type TrainerContext = Awaited<ReturnType<typeof requireTrainerRecord>>;
 
+/**
+ * Creates every occurrence as a session + facility booking. Past, booked or
+ * unavailable dates are reported in `skipped` instead of failing the batch.
+ */
+async function createSessionsForClass(
+  ctx: TrainerContext,
+  classId: string,
+  facilityId: string,
+  inputOccurrences: z.infer<typeof sessionBatchSchema>["occurrences"],
+): Promise<{ created: string[]; skipped: string[]; total: number }> {
   // Deduplicate by date (keep the first entry), then sort chronologically.
-  const byDate = new Map<string, (typeof values.occurrences)[number]>();
-  for (const occurrence of values.occurrences) {
+  const byDate = new Map<string, (typeof inputOccurrences)[number]>();
+  for (const occurrence of inputOccurrences) {
     if (!byDate.has(occurrence.date)) byDate.set(occurrence.date, occurrence);
   }
   const occurrences = [...byDate.values()].sort((a, b) =>
@@ -424,8 +514,8 @@ export async function createSessionBatchAction(
     }
 
     const insertError = await scheduleSingleSession(ctx, {
-      classId: values.classId,
-      facilityId: values.facilityId,
+      classId,
+      facilityId,
       startISO,
       endISO,
     });
@@ -438,6 +528,26 @@ export async function createSessionBatchAction(
 
     created.push(occurrence.date);
   }
+
+  return { created, skipped, total: occurrences.length };
+}
+
+export async function createSessionBatchAction(
+  input: z.input<typeof sessionBatchSchema>,
+): Promise<ActionResult> {
+  const ctx = await requireTrainerRecord();
+  const parsed = sessionBatchSchema.safeParse(input);
+  if (!parsed.success) {
+    return failure("Check the form fields.", zodFieldErrors(parsed.error));
+  }
+  const values = parsed.data;
+
+  const { created, skipped, total } = await createSessionsForClass(
+    ctx,
+    values.classId,
+    values.facilityId,
+    values.occurrences,
+  );
 
   if (!created.length) {
     return failure(
@@ -453,7 +563,7 @@ export async function createSessionBatchAction(
         skipped.length > 2 ? ` +${skipped.length - 2} more` : ""
       }.`
     : "";
-  return success(`Created ${created.length} of ${occurrences.length} sessions.${note}`);
+  return success(`Created ${created.length} of ${total} sessions.${note}`);
 }
 
 export async function cancelSessionAction(sessionId: string): Promise<ActionResult> {

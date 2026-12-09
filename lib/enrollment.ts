@@ -201,7 +201,11 @@ export async function getClassDetail(
 
   return {
     card,
-    sessions: sessions.map((s) => ({ ...s, facilityName: facilityBySession.get(s.id) || null })),
+    // Venue is only revealed once the customer is enrolled in this class.
+    sessions: sessions.map((s) => ({
+      ...s,
+      facilityName: card.myStatus === "active" ? facilityBySession.get(s.id) || null : null,
+    })),
     trainerBio: trainerRow.data?.bio ?? null,
     trainerCertificateUrl: trainerRow.data?.certificate_url ?? null,
   };

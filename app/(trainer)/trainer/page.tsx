@@ -63,6 +63,7 @@ export default async function TrainerHomePage() {
           <div className="hidden sm:block">
             <ClassDialog
               mode="create"
+              facilities={facilities}
               triggerLabel="New class"
             />
           </div>
@@ -136,7 +137,7 @@ export default async function TrainerHomePage() {
             className="border-dashed"
             title="No classes yet"
             description="Create your first class to start taking enrollments."
-            action={<ClassDialog mode="create" triggerLabel="New class" triggerSize="sm" />}
+            action={<ClassDialog mode="create" facilities={facilities} triggerLabel="New class" triggerSize="sm" />}
           />
         )}
       </section>

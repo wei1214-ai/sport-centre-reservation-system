@@ -7,14 +7,16 @@ import { Plus, Pencil } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, Textarea, NativeSelect } from "@/components/ui/form-fields";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { CLASS_DIFFICULTIES, CLASS_STATUSES, SPORT_TYPES } from "@/lib/constants";
-import { perSessionPrice } from "@/lib/format";
+import { CLASS_DIFFICULTIES, CLASS_STATUSES, SCHEDULE_BATCH_SIZE, SPORT_TYPES } from "@/lib/constants";
+import { localDatePart, perSessionPrice } from "@/lib/format";
 import { useRefresh } from "@/lib/use-refresh";
-import { formatPrice } from "@/lib/utils";
-import { createClassAction, updateClassAction } from "@/lib/trainer-actions";
+import { buildWeeklyDates, formatScheduleDate, parseCalendarDate } from "@/lib/schedule";
+import { cn, formatPrice } from "@/lib/utils";
+import { createClassWithSessionsAction, updateClassAction } from "@/lib/trainer-actions";
 import { classSchema } from "@/lib/validators";
 
 export type ClassFormValues = {
@@ -31,15 +33,36 @@ export type ClassFormValues = {
   status: (typeof CLASS_STATUSES)[number];
 };
 
+export type ClassFacilityOption = {
+  id: string;
+  name: string;
+  capacity: number | null;
+};
+
+const WEEKDAY_LABELS: Record<number, string> = {
+  0: "Sun",
+  1: "Mon",
+  2: "Tue",
+  3: "Wed",
+  4: "Thu",
+  5: "Fri",
+  6: "Sat",
+};
+/** Monday-first, matching the calendar column order. */
+const WEEKDAY_PICK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
+
 export function ClassDialog({
   mode,
   existing,
+  facilities = [],
   triggerLabel,
   triggerVariant = "brand",
   triggerSize = "md",
 }: {
   mode: "create" | "edit";
   existing?: ClassFormValues & { id: string };
+  /** Available venues; required in create mode so the first sessions can book one. */
+  facilities?: ClassFacilityOption[];
   triggerLabel: string;
   triggerVariant?: "brand" | "outline" | "subtle";
   triggerSize?: "sm" | "md" | "lg";
@@ -47,6 +70,22 @@ export function ClassDialog({
   const { isRefreshing, refresh } = useRefresh();
   const [open, setOpen] = React.useState(false);
   const [serverError, setServerError] = React.useState<string | null>(null);
+
+  // First-session scheduling (create mode only): one venue, one weekday, one time.
+  const today = localDatePart(new Date());
+  const [facilityId, setFacilityId] = React.useState(facilities[0]?.id ?? "");
+  const [weekday, setWeekday] = React.useState<number | null>(
+    parseCalendarDate(today)?.getUTCDay() ?? 1,
+  );
+  const [startDate, setStartDate] = React.useState(today);
+  const [startTime, setStartTime] = React.useState("18:00");
+  const [endTime, setEndTime] = React.useState("19:30");
+
+  const scheduleDates = React.useMemo(
+    () => buildWeeklyDates(startDate, weekday === null ? [] : [weekday], SCHEDULE_BATCH_SIZE),
+    [startDate, weekday],
+  );
+  const selectedFacility = facilities.find((f) => f.id === facilityId);
 
   const form = useForm<ClassFormValues>({
     resolver: standardSchemaResolver(classSchema),
@@ -84,9 +123,39 @@ export function ClassDialog({
 
   const onSubmit = form.handleSubmit(async (values) => {
     setServerError(null);
+
+    if (mode === "create") {
+      if (!facilityId) {
+        setServerError("Choose a facility for the first sessions.");
+        return;
+      }
+      if (scheduleDates.length !== SCHEDULE_BATCH_SIZE) {
+        setServerError("Pick a weekday so 4 sessions can be scheduled.");
+        return;
+      }
+      if (endTime <= startTime) {
+        setServerError("End time must be after start time.");
+        return;
+      }
+      if (
+        selectedFacility?.capacity &&
+        typeof values.capacity === "number" &&
+        values.capacity > selectedFacility.capacity
+      ) {
+        setServerError(
+          `This facility seats ${selectedFacility.capacity}. Lower the class capacity or pick a bigger facility.`,
+        );
+        return;
+      }
+    }
+
     const res =
       mode === "create"
-        ? await createClassAction(values)
+        ? await createClassWithSessionsAction({
+            ...values,
+            facilityId,
+            occurrences: scheduleDates.map((date) => ({ date, startTime, endTime })),
+          })
         : await updateClassAction(existing!.id, values);
     if (!res.ok) {
       setServerError(res.error);
@@ -119,7 +188,7 @@ export function ClassDialog({
         title={mode === "create" ? "New class" : `Edit · ${existing?.title}`}
         description={
           mode === "create"
-            ? "Set sport type, capacity and the monthly fee. The facility is chosen later, when you schedule each session."
+            ? "Set the class details, venue and first sessions. Creating the class also books the facility for every session."
             : "Update the class details. Fees are monthly; the per-session price is derived automatically."
         }
       >
@@ -235,12 +304,104 @@ export function ClassDialog({
             </Field>
           </div>
 
+          {mode === "create" ? (
+            <div className="grid gap-3 border-t border-line pt-3">
+              <p className="eyebrow">First sessions &amp; venue</p>
+              <p className="text-[0.78rem] text-subtle">
+                Creating this class also books the facility for {SCHEDULE_BATCH_SIZE} weekly
+                sessions. If any session cannot be booked, the class is not created.
+              </p>
+
+              <Field
+                label="Facility"
+                required
+                hint={
+                  selectedFacility
+                    ? `seats ${selectedFacility.capacity ?? "—"}`
+                    : "Choose the venue to book for every session"
+                }
+              >
+                <NativeSelect value={facilityId} onChange={(e) => setFacilityId(e.target.value)}>
+                  {facilities.map((facility) => (
+                    <option key={facility.id} value={facility.id}>
+                      {facility.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+
+              <div className="grid gap-2">
+                <span className="text-[0.8rem] font-medium text-ink">
+                  Repeat on<span className="ml-0.5 text-danger">*</span>
+                </span>
+                <div className="grid grid-cols-7 gap-1">
+                  {WEEKDAY_PICK_ORDER.map((day) => (
+                    <button
+                      key={day}
+                      type="button"
+                      aria-pressed={weekday === day}
+                      onClick={() => setWeekday(weekday === day ? null : day)}
+                      className={cn(
+                        "rounded-full px-3 py-2 text-[0.72rem] font-medium transition-colors",
+                        weekday === day
+                          ? "bg-ink text-white"
+                          : "text-subtle hover:text-ink border border-line bg-white/60",
+                      )}
+                    >
+                      {WEEKDAY_LABELS[day]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <Field label="Starting from" required>
+                <DatePicker
+                  id="class-start-date"
+                  value={startDate}
+                  onChange={setStartDate}
+                  min={today}
+                />
+              </Field>
+
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Start time" required>
+                  <Input
+                    type="time"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                  />
+                </Field>
+                <Field label="End time" required>
+                  <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+                </Field>
+              </div>
+
+              {scheduleDates.length ? (
+                <div className="max-h-40 divide-y divide-line overflow-y-auto rounded-[1.2rem] border border-line bg-surface">
+                  {scheduleDates.map((date) => (
+                    <div
+                      key={date}
+                      className="flex items-center justify-between gap-3 px-3.5 py-2"
+                    >
+                      <span className="text-[0.78rem] text-subtle">
+                        {formatScheduleDate(date)} · {startTime} – {endTime}
+                      </span>
+                      <span className="text-[0.78rem] font-medium text-ink">
+                        {selectedFacility?.name ?? "—"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="flex items-center justify-end gap-2 pt-1">
             <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
               Cancel
             </Button>
             <SubmitButton
-              pendingLabel={mode === "create" ? "Creating…" : "Saving…"}
+              pendingLabel={mode === "create" ? "Creating & booking…" : "Saving…"}
               pending={form.formState.isSubmitting || isRefreshing}
             >
               {mode === "create" ? "Create class" : "Save changes"}

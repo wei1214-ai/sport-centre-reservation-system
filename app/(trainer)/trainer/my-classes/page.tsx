@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requireTrainerRecord } from "@/lib/trainer";
 import {
   countActiveEnrollments,
+  listAvailableFacilities,
   listTrainerClasses,
 } from "@/lib/trainer";
 import { PageHeader, EmptyState, StatBlock } from "@/components/ui/primitives";
@@ -17,7 +18,10 @@ export default async function MyClassesPage() {
   const { profile, trainer, supabase } = await requireTrainerRecord();
   void profile;
 
-  const classes = await listTrainerClasses(supabase, trainer.id);
+  const [classes, facilities] = await Promise.all([
+    listTrainerClasses(supabase, trainer.id),
+    listAvailableFacilities(supabase),
+  ]);
 
   const enrollmentCounts = await countActiveEnrollments(
     supabase,
@@ -33,6 +37,7 @@ export default async function MyClassesPage() {
         slot={
           <ClassDialog
             mode="create"
+            facilities={facilities}
             triggerLabel="New class"
             triggerVariant={classes.length ? "brand" : "subtle"}
           />
@@ -91,6 +96,7 @@ export default async function MyClassesPage() {
           action={
             <ClassDialog
               mode="create"
+              facilities={facilities}
               triggerLabel="New class"
               triggerSize="sm"
             />
