@@ -29,13 +29,13 @@ export function DeleteAccountCard() {
   }
 
   return (
-    <div className="grid gap-4">
-      <div className="flex items-start gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-danger-soft text-danger">
           <AlertTriangle className="size-5" />
         </span>
         <div className="min-w-0">
-          <p className="text-[0.95rem] font-medium text-ink">Delete your account</p>
+          <p className="font-medium text-ink">Delete your account</p>
           <p className="mt-1 text-[0.83rem] leading-relaxed text-subtle">
             This is permanent and cannot be undone. Your personal details and
             fitness profile are removed, and you will be signed out.
@@ -43,16 +43,10 @@ export function DeleteAccountCard() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/15 bg-danger-soft/60 px-4 py-3.5">
-        <p className="max-w-md text-[0.78rem] leading-relaxed text-danger">
-          Booking, enrollment, payment and attendance records stay in the system
-          for audit, linked to an anonymized &ldquo;Deleted customer&rdquo; profile.
-        </p>
-        <Button variant="danger" onClick={() => setOpen(true)}>
-          <Trash2 className="size-4" />
-          Delete my account
-        </Button>
-      </div>
+      <Button variant="danger" className="shrink-0" onClick={() => setOpen(true)}>
+        <Trash2 className="size-4" />
+        Delete my account
+      </Button>
 
       <Dialog
         open={open}
