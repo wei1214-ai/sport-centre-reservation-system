@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { bookingPhase } from "@/lib/booking";
 import { callRpc } from "@/lib/rpc";
+import { normalizeTrainerCertificates, type TrainerCertificate } from "@/lib/trainer";
 import type {
   ClassEnrollment,
   ClassSession,
@@ -155,7 +156,7 @@ export type ClassDetail = {
   card: ClassCard;
   sessions: Array<ClassSession & { facilityName: string | null }>;
   trainerBio: string | null;
-  trainerCertificateUrl: string | null;
+  trainerCertificates: TrainerCertificate[];
 };
 
 export async function getClassDetail(
@@ -181,7 +182,7 @@ export async function getClassDetail(
       .eq("session_status", "scheduled")
       .gte("end_time", new Date().toISOString())
       .order("start_time", { ascending: true }),
-    supabase.schema("public").from("trainers").select("bio, certificate_url").eq("id", cls.trainer_id).maybeSingle(),
+    supabase.schema("public").from("trainers").select("*").eq("id", cls.trainer_id).maybeSingle(),
   ]);
 
   const card = classes.find((c) => c.id === classId);
@@ -214,7 +215,7 @@ export async function getClassDetail(
       facilityName: card.myStatus === "active" ? facilityBySession.get(s.id) || null : null,
     })),
     trainerBio: trainerRow.data?.bio ?? null,
-    trainerCertificateUrl: trainerRow.data?.certificate_url ?? null,
+    trainerCertificates: normalizeTrainerCertificates(trainerRow.data),
   };
 }
 

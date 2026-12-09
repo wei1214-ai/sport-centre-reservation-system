@@ -6,6 +6,7 @@ import type { z } from "zod";
 
 import { failure, success, type ActionResult } from "@/lib/action-result";
 import { requireRole } from "@/lib/auth";
+import { deleteAuthUserCompletely } from "@/lib/supabase-admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   changePasswordSchema,
@@ -176,14 +177,16 @@ export async function changeCustomerPasswordAction(input: {
  *   rest of a class conversation remains readable.
  * - Bookings, enrollments, payments, memberships and attendance stay intact.
  *
- * The Supabase Auth user itself cannot be deleted with the public key; the
- * deactivated profile blocks sign-in and the auth email is removed by an
- * administrator when the auth user is cleaned up.
+ * Afterwards the Auth identity is also removed (server secret key), so the
+ * old email behaves like a never-registered address: sign-in fails as
+ * invalid credentials and the email can be registered again as a fresh
+ * account. Without a secret key configured, only the soft delete applies
+ * and an administrator cleans the Auth user up later.
  */
 export async function deleteCustomerAccountAction(input: {
   confirmation: string;
 }): Promise<ActionResult> {
-  await requireRole("customer");
+  const profile = await requireRole("customer");
 
   const parsed = deleteAccountSchema.safeParse(input);
   if (!parsed.success) {
@@ -201,6 +204,10 @@ export async function deleteCustomerAccountAction(input: {
       "Your account could not be deleted. Please try again or contact an administrator.",
     );
   }
+
+  // Remove the Auth identity too (best effort; needs the server secret key)
+  // so the email is free to register again as a fresh account.
+  await deleteAuthUserCompletely(profile.auth_user_id);
 
   await supabase.auth.signOut();
   revalidatePath("/customer");

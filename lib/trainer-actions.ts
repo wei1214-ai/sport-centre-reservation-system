@@ -18,7 +18,12 @@ import {
 } from "@/lib/validators";
 import { combineLocalDateTime } from "@/lib/format";
 import { shortCalendarDate } from "@/lib/schedule";
-import { requireTrainerRecord } from "@/lib/trainer";
+import {
+  MAX_TRAINER_CERTIFICATES,
+  normalizeTrainerCertificates,
+  requireTrainerRecord,
+} from "@/lib/trainer";
+import { deleteAuthUserCompletely } from "@/lib/supabase-admin";
 
 /**
  * Trainer Server Actions.
@@ -815,32 +820,65 @@ export async function updateTrainerProfileAction(input: {
   return success("Profile updated");
 }
 
-export async function updateTrainerCertificateAction(
-  certificateUrl: string | null,
-  certificateName?: string | null,
+/** Writes the certificate list and keeps the legacy single fields in sync (first entry). */
+async function saveTrainerCertificates(
+  ctx: Awaited<ReturnType<typeof requireTrainerRecord>>,
+  certificates: { name: string; url: string }[],
 ): Promise<ActionResult> {
-  const ctx = await requireTrainerRecord();
-  const name = certificateName?.trim() ?? "";
-
-  if (certificateUrl && !name) {
-    return failure("Enter the certificate name.", { certificateName: "Enter the certificate name." });
-  }
-  if (name.length > 120) {
-    return failure("Certificate name is too long.", { certificateName: "Keep it under 120 characters." });
-  }
-
+  const first = certificates[0] ?? null;
   const { error } = await ctx.supabase
     .schema("public")
     .from("trainers")
     .update({
-      certificate_url: certificateUrl,
-      certificate_name: certificateUrl ? name : null,
+      certificates,
+      certificate_url: first?.url ?? null,
+      certificate_name: first?.name ?? null,
     })
     .eq("id", ctx.trainer.id);
   if (error) return failure(friendlyDb(error, "Certificate"));
   revalidatePath("/trainer/profile");
   revalidatePath("/trainer");
-  return success(certificateUrl ? "Certificate uploaded" : "Certificate removed");
+  return success("Certificate saved");
+}
+
+export async function addTrainerCertificateAction(input: {
+  name: string;
+  url: string;
+}): Promise<ActionResult> {
+  const ctx = await requireTrainerRecord();
+  const name = input.name?.trim() ?? "";
+  const url = input.url?.trim() ?? "";
+
+  if (!name) {
+    return failure("Enter the certificate name.", { certificateName: "Enter the certificate name." });
+  }
+  if (name.length > 120) {
+    return failure("Certificate name is too long.", { certificateName: "Keep it under 120 characters." });
+  }
+  if (!url) {
+    return failure("Upload a certificate file first.");
+  }
+
+  const certificates = normalizeTrainerCertificates(ctx.trainer);
+  if (certificates.some((c) => c.url === url)) {
+    return failure("This certificate is already in your list.");
+  }
+  if (certificates.length >= MAX_TRAINER_CERTIFICATES) {
+    return failure(`You can add up to ${MAX_TRAINER_CERTIFICATES} certificates.`);
+  }
+
+  return saveTrainerCertificates(ctx, [...certificates, { name, url }]);
+}
+
+export async function removeTrainerCertificateAction(url: string): Promise<ActionResult> {
+  const ctx = await requireTrainerRecord();
+  const target = url?.trim() ?? "";
+  if (!target) return failure("Certificate not found.");
+
+  const certificates = normalizeTrainerCertificates(ctx.trainer).filter((c) => c.url !== target);
+  const result = await saveTrainerCertificates(ctx, certificates);
+  if (!result.ok) return result;
+  return success("Certificate removed");
 }
 
 /**
@@ -848,8 +886,8 @@ export async function updateTrainerCertificateAction(
  * flow): personal details are cleared and the profile is anonymised with
  * `deleted_at` set, so sign-in is blocked and an administrator cannot
  * reactivate it. Classes, sessions, enrollments and payments stay in the
- * system for audit. The Auth identity itself is left for an administrator
- * to remove permanently.
+ * system for audit. Afterwards the Auth identity is also removed (server
+ * secret key, when configured) so the email can be registered again.
  */
 export async function deleteTrainerAccountAction(): Promise<ActionResult> {
   const ctx = await requireTrainerRecord();
@@ -877,6 +915,13 @@ export async function deleteTrainerAccountAction(): Promise<ActionResult> {
     .eq("id", ctx.trainer.id);
   if (trainerError) return failure(friendlyDb(trainerError, "Trainer profile"));
 
+  // Best effort: clear the certificate list too (ignored until its column exists).
+  await supabase
+    .schema("public")
+    .from("trainers")
+    .update({ certificates: [] })
+    .eq("id", ctx.trainer.id);
+
   const { error } = await supabase
     .schema("public")
     .from("user_profiles")
@@ -897,6 +942,10 @@ export async function deleteTrainerAccountAction(): Promise<ActionResult> {
     .eq("id", ctx.profile.id)
     .eq("role", "trainer");
   if (error) return failure(friendlyDb(error, "Account"));
+
+  // Remove the Auth identity too (best effort; needs the server secret key)
+  // so the email is free to register again as a fresh account.
+  await deleteAuthUserCompletely(ctx.profile.auth_user_id);
 
   await supabase.auth.signOut();
   redirect("/login?deleted=1");

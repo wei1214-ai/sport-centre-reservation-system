@@ -21,6 +21,49 @@ export type TrainerContext = {
   supabase: SupabaseClient<Database>;
 };
 
+export type TrainerCertificate = { name: string; url: string };
+
+export const MAX_TRAINER_CERTIFICATES = 10;
+
+/**
+ * Normalises a trainer's certificates from the `certificates` JSON list.
+ * Falls back to the legacy single certificate_url/certificate_name pair so
+ * certificates uploaded before the list existed keep showing.
+ */
+export function normalizeTrainerCertificates(
+  trainer:
+    | Pick<Trainer, "certificates" | "certificate_url" | "certificate_name">
+    | null
+    | undefined,
+): TrainerCertificate[] {
+  if (!trainer) return [];
+
+  const out: TrainerCertificate[] = [];
+  const seen = new Set<string>();
+  const raw = trainer.certificates;
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (!entry || typeof entry !== "object") continue;
+      const { name, url } = entry as { name?: unknown; url?: unknown };
+      if (typeof url !== "string" || !url.trim() || seen.has(url)) continue;
+      seen.add(url);
+      out.push({
+        name: typeof name === "string" && name.trim() ? name.trim() : "View certificate",
+        url,
+      });
+    }
+  }
+
+  if (!out.length && trainer.certificate_url) {
+    out.push({
+      name: trainer.certificate_name?.trim() ? trainer.certificate_name.trim() : "View certificate",
+      url: trainer.certificate_url,
+    });
+  }
+
+  return out;
+}
+
 /** Requires trainer role, ensures a trainer record exists, and yields clients. */
 export async function requireTrainerContext(): Promise<TrainerContext> {
   const profile = await requireRole("trainer");

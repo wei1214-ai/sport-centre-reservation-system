@@ -1,4 +1,4 @@
-import { requireTrainerRecord } from "@/lib/trainer";
+import { normalizeTrainerCertificates, requireTrainerRecord } from "@/lib/trainer";
 import { PageHeader, InitialsAvatar, Pill } from "@/components/ui/primitives";
 import {
   TrainerProfileForm,
@@ -48,8 +48,7 @@ export default async function TrainerProfilePage() {
 
       <CertificateUpload
         trainerId={trainer.id}
-        certificateUrl={trainer.certificate_url ?? null}
-        certificateName={trainer.certificate_name ?? null}
+        certificates={normalizeTrainerCertificates(trainer)}
       />
 
       <DeleteTrainerAccountCard />

@@ -112,7 +112,7 @@ export async function loginAction(input: {
 
   if (!profile.is_active) {
     await supabase.auth.signOut();
-    return { ok: false, error: "This account is deactivated. Please contact an administrator." };
+    return { ok: false, error: "This account is suspended. Please contact an administrator." };
   }
 
   // Redirect is based on the ACTUAL profile role, never on client input.

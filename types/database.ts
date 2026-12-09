@@ -120,6 +120,8 @@ export interface Database {
           contact_phone: string | null;
           certificate_url: string | null;
           certificate_name: string | null;
+          /** List of { name, url } certificates; legacy single fields mirror the first entry. */
+          certificates: Json;
           created_at: string;
         };
         Insert: Partial<Omit<Database["public"]["Tables"]["trainers"]["Row"], "id" | "created_at">>;
