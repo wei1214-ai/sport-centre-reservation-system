@@ -349,10 +349,16 @@ export const facilitySchema = z
       .int("Capacity must be a whole number")
       .min(1, "Capacity must be at least 1")
       .max(5000, "Capacity is too large"),
-    hourlyRate: z.coerce
-      .number()
-      .min(0, "Price per hour must be zero or more")
-      .max(100000, "Price per hour is too large"),
+    hourlyRate: z.preprocess(
+      // A blank input must not silently become 0: the field is required, and 0
+      // has to be typed explicitly.
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? undefined : value,
+      z.coerce
+        .number({ error: "Enter a price per hour (0 is allowed)" })
+        .min(0, "Price per hour must be zero or more")
+        .max(100000, "Price per hour is too large"),
+    ),
     openingTime: facilityTimeSchema,
     closingTime: facilityTimeSchema,
     status: z.enum(FACILITY_STATUSES, "Select a status"),
