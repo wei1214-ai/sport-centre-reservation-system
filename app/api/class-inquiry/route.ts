@@ -47,3 +47,45 @@ export async function POST(request: Request) {
 
   return NextResponse.json(result);
 }
+
+/** GET ?classId=xxx → this customer's inquiry history for that class, oldest first. */
+export async function GET(request: Request) {
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return NextResponse.json({ error: "Sign in to view inquiries." }, { status: 401 });
+  }
+  if (profile.role !== "customer") {
+    return NextResponse.json({ error: "Only customers can view inquiries." }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const classId = searchParams.get("classId") ?? "";
+  if (!classId) {
+    return NextResponse.json({ error: "Missing class." }, { status: 400 });
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .schema("public")
+    .from("class_inquiries")
+    .select("id, message, reply, source, inquiry_status, created_at, replied_at")
+    .eq("customer_id", profile.id)
+    .eq("class_id", classId)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  return NextResponse.json(
+    (data ?? []).map((row) => ({
+      id: row.id,
+      message: row.message,
+      reply: row.reply,
+      source: row.source,
+      status: row.inquiry_status,
+      createdAt: row.created_at,
+      repliedAt: row.replied_at,
+    })),
+  );
+}

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/form-fields";
 
 type Message = {
   id: string;
-  role: "user" | "assistant" | "system" | "error";
+  role: "user" | "assistant" | "coach" | "system";
   text: string;
 };
 
@@ -16,11 +16,12 @@ const ESCALATED =
   "I can't answer that from the class details, so I've sent it to the coach. You'll get a notification when they reply — check Inquiries in the menu.";
 
 /**
- * Floating chat widget for the class inquiry assistant.
+ * Side chat drawer for the class inquiry assistant.
  *
- * Collapses into a small button by default. Clicking it opens a chat panel
- * where the customer can ask questions about the class. Anything the assistant
- * cannot answer is escalated to the trainer's inbox.
+ * Slides out from the right. Opens with the customer's past questions and
+ * replies for this class (persisted in the database), so closing and reopening
+ * keeps the conversation history. Anything the assistant cannot answer is
+ * escalated to the coach's inbox.
  */
 export function AskQuestion({ classId }: { classId: string }) {
   const [open, setOpen] = React.useState(false);
@@ -29,17 +30,37 @@ export function AskQuestion({ classId }: { classId: string }) {
   const [messages, setMessages] = React.useState<Message[]>([]);
   const listRef = React.useRef<HTMLDivElement>(null);
 
-  const addMessage = (role: Message["role"], text: string) => {
-    setMessages((prev) => [...prev, { id: crypto.randomUUID(), role, text }]);
-  };
-
-  // Keep the newest message in view.
-  React.useEffect(() => {
+  const scrollToBottom = () => {
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, loading, open]);
+  };
 
-  // Close with Escape.
+  // Load history when the drawer opens.
+  React.useEffect(() => {
+    if (!open) return;
+    fetch(`/api/class-inquiry?classId=${encodeURIComponent(classId)}`)
+      .then((res) => res.json().catch(() => []))
+      .then((rows: Array<{ message: string; reply: string | null; source: string }> | null) => {
+        const msgs: Message[] = [];
+        (rows ?? []).forEach((row) => {
+          msgs.push({ id: crypto.randomUUID(), role: "user", text: row.message });
+          if (row.reply) {
+            msgs.push({
+              id: crypto.randomUUID(),
+              role: row.source === "ai" ? "assistant" : "coach",
+              text: row.reply,
+            });
+          }
+        });
+        setMessages(msgs);
+        scrollToBottom();
+      });
+  }, [classId, open]);
+
+  React.useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
   React.useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -53,9 +74,11 @@ export function AskQuestion({ classId }: { classId: string }) {
     const value = question.trim();
     if (value.length < 3 || loading) return;
 
-    setLoading(true);
-    addMessage("user", value);
+    const userMsg: Message = { id: crypto.randomUUID(), role: "user", text: value };
+    setMessages((prev) => [...prev, userMsg]);
     setQuestion("");
+    setLoading(true);
+    scrollToBottom();
 
     try {
       const controller = new AbortController();
@@ -76,21 +99,38 @@ export function AskQuestion({ classId }: { classId: string }) {
       };
 
       if (!response.ok) {
-        addMessage("error", data.error ?? "Something went wrong. Please try again.");
+        setMessages((prev) => [
+          ...prev,
+          { id: crypto.randomUUID(), role: "system", text: data.error ?? "Something went wrong." },
+        ]);
         return;
       }
 
-      if (typeof data.answer === "string" && data.answer.length > 0) {
-        addMessage("assistant", data.answer);
+      const answerText = typeof data.answer === "string" ? data.answer : null;
+      if (answerText) {
+        setMessages((prev) => [
+          ...prev,
+          { id: crypto.randomUUID(), role: "assistant", text: answerText },
+        ]);
       } else if (data.escalated) {
-        addMessage("system", ESCALATED);
+        setMessages((prev) => [
+          ...prev,
+          { id: crypto.randomUUID(), role: "system", text: ESCALATED },
+        ]);
       } else {
-        addMessage("error", "Could not answer right now. Please try again.");
+        setMessages((prev) => [
+          ...prev,
+          { id: crypto.randomUUID(), role: "system", text: "Could not answer right now. Please try again." },
+        ]);
       }
     } catch {
-      addMessage("error", "Could not reach the assistant. Please try again.");
+      setMessages((prev) => [
+        ...prev,
+        { id: crypto.randomUUID(), role: "system", text: "Could not reach the assistant. Please try again." },
+      ]);
     } finally {
       setLoading(false);
+      scrollToBottom();
     }
   }
 
@@ -107,8 +147,8 @@ export function AskQuestion({ classId }: { classId: string }) {
       )}
 
       {open && (
-        <div className="fixed inset-x-4 bottom-4 z-50 flex h-[min(520px,calc(100dvh-2rem))] flex-col rounded-[1.25rem] border border-line bg-white shadow-[0_24px_70px_rgba(12,12,13,0.25)] sm:inset-x-auto sm:right-6 sm:bottom-6 sm:h-[520px] sm:w-[400px]">
-          <div className="flex items-center justify-between gap-2 rounded-t-[1.25rem] border-b border-line bg-ink/5 px-4 py-3">
+        <div className="fixed right-0 top-0 z-50 h-full w-[400px] flex flex-col border-l border-line bg-white shadow-[0_24px_70px_rgba(12,12,13,0.25)]">
+          <div className="flex items-center justify-between gap-2 border-b border-line bg-ink/5 px-4 py-3">
             <div className="flex items-center gap-2">
               <Sparkles className="size-4 text-brand" aria-hidden />
               <span className="text-[0.85rem] font-medium text-ink">Ask about this class</span>
@@ -123,13 +163,8 @@ export function AskQuestion({ classId }: { classId: string }) {
           </div>
 
           <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-            <p className="text-[0.72rem] text-subtle mb-1">
-              Quick answers from this class&apos;s details. Anything the assistant
-              cannot answer is sent to the coach.
-            </p>
-
             {messages.length === 0 && (
-              <p className="text-[0.78rem] text-subtle text-center py-4">Ask your first question.</p>
+              <p className="text-[0.78rem] text-subtle text-center py-8">Ask your first question.</p>
             )}
 
             {messages.map((m) => (
@@ -141,17 +176,17 @@ export function AskQuestion({ classId }: { classId: string }) {
                   className={`rounded-lg px-3 py-2 text-[0.8rem] leading-relaxed ${
                     m.role === "user"
                       ? "bg-brand text-white"
-                      : m.role === "error"
+                      : m.role === "system"
                         ? "bg-danger-soft text-danger"
-                        : m.role === "system"
-                          ? "border border-dashed border-line bg-white text-ink"
+                        : m.role === "coach"
+                          ? "bg-brand/10 border border-brand/20 text-ink"
                           : "bg-page border border-line text-ink"
                   }`}
                 >
                   {m.text}
                 </div>
                 <span className="text-[0.62rem] text-subtle block mt-0.5">
-                  {m.role === "user" ? "You" : m.role === "assistant" ? "Assistant" : "Notice"}
+                  {m.role === "user" ? "You" : m.role === "assistant" ? "Assistant" : m.role === "coach" ? "Coach" : "Notice"}
                 </span>
               </div>
             ))}
