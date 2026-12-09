@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import type { z } from "zod";
 
 import { failure, success, type ActionResult } from "@/lib/action-result";
@@ -814,15 +815,89 @@ export async function updateTrainerProfileAction(input: {
   return success("Profile updated");
 }
 
-export async function updateTrainerCertificateAction(certificateUrl: string | null): Promise<ActionResult> {
+export async function updateTrainerCertificateAction(
+  certificateUrl: string | null,
+  certificateName?: string | null,
+): Promise<ActionResult> {
   const ctx = await requireTrainerRecord();
+  const name = certificateName?.trim() ?? "";
+
+  if (certificateUrl && !name) {
+    return failure("Enter the certificate name.", { certificateName: "Enter the certificate name." });
+  }
+  if (name.length > 120) {
+    return failure("Certificate name is too long.", { certificateName: "Keep it under 120 characters." });
+  }
+
   const { error } = await ctx.supabase
     .schema("public")
     .from("trainers")
-    .update({ certificate_url: certificateUrl })
+    .update({
+      certificate_url: certificateUrl,
+      certificate_name: certificateUrl ? name : null,
+    })
     .eq("id", ctx.trainer.id);
   if (error) return failure(friendlyDb(error, "Certificate"));
   revalidatePath("/trainer/profile");
   revalidatePath("/trainer");
   return success(certificateUrl ? "Certificate uploaded" : "Certificate removed");
+}
+
+/**
+ * Self-service account deletion, soft-delete style (mirrors the customer
+ * flow): personal details are cleared and the profile is anonymised with
+ * `deleted_at` set, so sign-in is blocked and an administrator cannot
+ * reactivate it. Classes, sessions, enrollments and payments stay in the
+ * system for audit. The Auth identity itself is left for an administrator
+ * to remove permanently.
+ */
+export async function deleteTrainerAccountAction(): Promise<ActionResult> {
+  const ctx = await requireTrainerRecord();
+  const { supabase } = ctx;
+  const now = new Date().toISOString();
+
+  const { error: notifyError } = await supabase
+    .schema("public")
+    .from("notifications")
+    .delete()
+    .eq("user_id", ctx.profile.id);
+  if (notifyError) return failure(friendlyDb(notifyError, "Notifications"));
+
+  const { error: trainerError } = await supabase
+    .schema("public")
+    .from("trainers")
+    .update({
+      specialization: null,
+      qualifications: null,
+      bio: null,
+      contact_email: null,
+      contact_phone: null,
+      certificate_url: null,
+    })
+    .eq("id", ctx.trainer.id);
+  if (trainerError) return failure(friendlyDb(trainerError, "Trainer profile"));
+
+  const { error } = await supabase
+    .schema("public")
+    .from("user_profiles")
+    .update({
+      full_name: "Deleted trainer",
+      email: `deleted+${ctx.profile.id}@deleted.invalid`,
+      phone: null,
+      gender: null,
+      date_of_birth: null,
+      avatar_url: null,
+      is_active: false,
+      deleted_at: now,
+      suspended_at: null,
+      suspended_reason: null,
+      suspended_by: null,
+      updated_at: now,
+    })
+    .eq("id", ctx.profile.id)
+    .eq("role", "trainer");
+  if (error) return failure(friendlyDb(error, "Account"));
+
+  await supabase.auth.signOut();
+  redirect("/login?deleted=1");
 }

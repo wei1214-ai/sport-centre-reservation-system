@@ -119,6 +119,7 @@ export interface Database {
           contact_email: string | null;
           contact_phone: string | null;
           certificate_url: string | null;
+          certificate_name: string | null;
           created_at: string;
         };
         Insert: Partial<Omit<Database["public"]["Tables"]["trainers"]["Row"], "id" | "created_at">>;
