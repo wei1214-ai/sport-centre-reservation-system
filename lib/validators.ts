@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   ADMIN_EMAIL_DOMAIN,
   CLASS_DIFFICULTIES,
-  CLASS_STATUSES,
   FACILITY_STATUSES,
   FACILITY_TYPES,
   FITNESS_LEVELS,
@@ -420,7 +419,6 @@ export const classSchema = z.object({
     .int("Sessions per month must be a whole number")
     .min(1, "At least 1 session per month")
     .max(31, "At most 31 sessions per month"),
-  status: z.enum(CLASS_STATUSES),
 });
 
 export const sessionSchema = z

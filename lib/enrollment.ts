@@ -69,6 +69,7 @@ export async function listBrowsableClasses(
   supabase: Client,
   customerId: string,
   filters: ClassFilters = {},
+  opts: { hideFull?: boolean } = {},
 ): Promise<{ classes: ClassCard[]; sports: string[] }> {
   const { data: rows } = await supabase
     .schema("public")
@@ -121,6 +122,9 @@ export async function listBrowsableClasses(
     };
   });
 
+  // Full classes are hidden from browsing; direct detail links still work.
+  if (opts.hideFull) cards = cards.filter((c) => c.seatsLeft > 0);
+
   const q = filters.q?.trim().toLowerCase();
   if (q) {
     cards = cards.filter((c) =>
@@ -141,7 +145,10 @@ export async function listBrowsableClasses(
   };
   if (filters.sort && sorters[filters.sort]) cards.sort(sorters[filters.sort]);
 
-  return { classes: cards, sports };
+  return {
+    classes: cards,
+    sports: opts.hideFull ? [...new Set(cards.map((c) => c.sport_type))].sort() : sports,
+  };
 }
 
 export type ClassDetail = {

@@ -73,41 +73,6 @@ function roundMoney(value: number): number {
 
 /* ------------------------------ My classes ------------------------------- */
 
-export async function createClassAction(
-  input: z.input<typeof classSchema>,
-): Promise<ActionResult> {
-  const ctx = await requireTrainerRecord();
-  const parsed = classSchema.safeParse(input);
-  if (!parsed.success) {
-    return failure("Check the form fields.", zodFieldErrors(parsed.error));
-  }
-  const values = parsed.data;
-
-  // Classes are created WITHOUT a facility. The venue is chosen later, when
-  // the trainer schedules a session (which books the facility).
-  const { error } = await ctx.supabase
-    .schema("public")
-    .from("sports_classes")
-    .insert({
-      trainer_id: ctx.trainer.id,
-      facility_id: null,
-      title: values.title,
-      sport_type: values.sportType,
-      description: values.description || null,
-      faq_notes: values.faqNotes || null,
-      difficulty_level: values.difficulty,
-      capacity: values.capacity,
-      // `fee` is the MONTHLY class fee in RM (set by the trainer).
-      fee: values.fee,
-      sessions_per_month: values.sessionsPerMonth,
-      status: values.status,
-    });
-
-  if (error) return failure(friendlyDb(error, "Class"));
-  revalidateTrainerViews();
-  return success("Class created");
-}
-
 /**
  * One-step creation: class + its first batch of sessions (each with a facility
  * booking). The facility is validated before anything is inserted, and if any
@@ -159,19 +124,13 @@ export async function createClassWithSessionsAction(
       // `fee` is the MONTHLY class fee in RM (set by the trainer).
       fee: values.fee,
       sessions_per_month: values.sessionsPerMonth,
-      status: values.status,
+      status: "active",
     })
     .select("id")
     .maybeSingle();
 
   if (error || !createdClass) {
     return failure(error ? friendlyDb(error, "Class") : "Class could not be created.");
-  }
-
-  // Archived classes do not take sessions; create the class on its own.
-  if (values.status !== "active") {
-    revalidateTrainerViews();
-    return success("Class created");
   }
 
   const { created, skipped } = await createSessionsForClass(
@@ -227,7 +186,6 @@ export async function updateClassAction(
       capacity: values.capacity,
       fee: values.fee,
       sessions_per_month: values.sessionsPerMonth,
-      status: values.status,
     })
     .eq("id", classId);
 
@@ -237,23 +195,106 @@ export async function updateClassAction(
   return success("Class updated");
 }
 
-export async function setClassStatusAction(
-  classId: string,
-  status: "active" | "archived",
-): Promise<ActionResult> {
+/**
+ * Cancels a whole class (terminal — there is no reactivate): every scheduled
+ * session and its facility booking is cancelled, each active student is
+ * refunded their per-session share for every cancelled session, and their
+ * enrollment is withdrawn. Payment history rows are kept.
+ */
+export async function cancelClassAction(classId: string): Promise<ActionResult> {
   const ctx = await requireTrainerRecord();
-  const { data } = await ctx.supabase
+  const { supabase } = ctx;
+
+  const { data: cls } = await supabase
     .schema("public")
     .from("sports_classes")
-    .update({ status })
+    .select("id, status, fee, sessions_per_month")
     .eq("id", classId)
     .eq("trainer_id", ctx.trainer.id)
-    .select("id")
     .maybeSingle();
-  if (!data) return failure("Class not found in your classes.");
+  if (!cls) return failure("Class not found in your classes.");
+  if (cls.status === "cancelled") return failure("This class is already cancelled.");
+
+  const [{ data: sessions }, { data: enrollments }] = await Promise.all([
+    supabase
+      .schema("public")
+      .from("class_sessions")
+      .select("id")
+      .eq("class_id", classId)
+      .eq("session_status", "scheduled"),
+    supabase
+      .schema("public")
+      .from("class_enrollments")
+      .select("id, customer_id")
+      .eq("class_id", classId)
+      .eq("status", "active"),
+  ]);
+  const scheduled = sessions ?? [];
+  const activeEnrollments = enrollments ?? [];
+
+  // Refund each active student their per-session share for every cancelled session.
+  const sessionPrice = roundMoney(perSessionPrice(cls.fee, cls.sessions_per_month));
+  let refunded = 0;
+  if (scheduled.length && activeEnrollments.length && sessionPrice > 0) {
+    for (let i = 0; i < scheduled.length; i += 1) {
+      for (const enrollment of activeEnrollments) {
+        const { error: refundError } = await supabase
+          .schema("public")
+          .from("payments")
+          .insert({
+            customer_id: enrollment.customer_id,
+            enrollment_id: enrollment.id,
+            amount: sessionPrice,
+            payment_method: "Refund (class cancelled)",
+            payment_status: "refunded",
+          });
+        if (refundError) return failure(friendlyDb(refundError, "Refund"));
+        refunded += 1;
+      }
+    }
+  }
+
+  if (scheduled.length) {
+    const { error: sessionError } = await supabase
+      .schema("public")
+      .from("class_sessions")
+      .update({ session_status: "cancelled" })
+      .eq("class_id", classId)
+      .eq("session_status", "scheduled");
+    if (sessionError) return failure(friendlyDb(sessionError, "Sessions"));
+  }
+
+  const { error: bookingError } = await supabase
+    .schema("public")
+    .from("facility_bookings")
+    .update({ status: "cancelled" })
+    .eq("class_id", classId)
+    .eq("status", "confirmed");
+  if (bookingError) return failure(friendlyDb(bookingError, "Facility bookings"));
+
+  if (activeEnrollments.length) {
+    const { error: enrollmentError } = await supabase
+      .schema("public")
+      .from("class_enrollments")
+      .update({ status: "withdrawn" })
+      .eq("class_id", classId)
+      .eq("status", "active");
+    if (enrollmentError) return failure(friendlyDb(enrollmentError, "Enrollments"));
+  }
+
+  const { error } = await supabase
+    .schema("public")
+    .from("sports_classes")
+    .update({ status: "cancelled" })
+    .eq("id", classId)
+    .eq("trainer_id", ctx.trainer.id);
+  if (error) return failure(friendlyDb(error, "Class"));
+
   revalidateTrainerViews();
   revalidatePath(`/trainer/my-classes/${classId}`);
-  return success(status === "archived" ? "Class archived" : "Class reactivated");
+  return success(
+    `Class cancelled${refunded ? ` — RM ${(sessionPrice * refunded).toFixed(2)} refunded across ${refunded} session place(s)` : ""}`,
+  );
 }
 
 /* ----------------------------- Class sessions ----------------------------- */
@@ -416,7 +457,7 @@ async function scheduleSingleSession(
     .maybeSingle();
   if (!cls) return failure("Class not found in your classes.");
   if (cls.status !== "active") {
-    return failure("Archived classes cannot schedule sessions.");
+    return failure("Cancelled classes cannot schedule sessions.");
   }
 
   const { data: facility } = await supabase

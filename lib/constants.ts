@@ -17,7 +17,7 @@ export const SPORT_TYPES = [
 
 export const CLASS_DIFFICULTIES = ["beginner", "intermediate", "advanced"] as const;
 export const FITNESS_LEVELS = ["beginner", "intermediate", "advanced"] as const;
-export const CLASS_STATUSES = ["active", "archived"] as const;
+
 
 /** Facility catalogue shared by the admin form, filters and display. */
 export const FACILITY_TYPES = [

@@ -11,7 +11,7 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, Textarea, NativeSelect } from "@/components/ui/form-fields";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { CLASS_DIFFICULTIES, CLASS_STATUSES, SCHEDULE_BATCH_SIZE, SPORT_TYPES } from "@/lib/constants";
+import { CLASS_DIFFICULTIES, SCHEDULE_BATCH_SIZE, SPORT_TYPES } from "@/lib/constants";
 import { localDatePart, perSessionPrice } from "@/lib/format";
 import { useRefresh } from "@/lib/use-refresh";
 import { buildWeeklyDates, formatScheduleDate, parseCalendarDate } from "@/lib/schedule";
@@ -30,7 +30,6 @@ export type ClassFormValues = {
   /** Monthly class fee in RM, set by the trainer. */
   fee: number;
   sessionsPerMonth: number;
-  status: (typeof CLASS_STATUSES)[number];
 };
 
 export type ClassFacilityOption = {
@@ -99,7 +98,6 @@ export function ClassDialog({
           capacity: existing.capacity,
           fee: existing.fee,
           sessionsPerMonth: existing.sessionsPerMonth ?? 8,
-          status: existing.status,
         }
       : {
           title: "",
@@ -110,7 +108,6 @@ export function ClassDialog({
           capacity: 12,
           fee: 160,
           sessionsPerMonth: 8,
-          status: "active",
         },
   });
 
@@ -235,15 +232,6 @@ export function ClassDialog({
                 data-error={!!form.formState.errors.capacity}
                 {...form.register("capacity")}
               />
-            </Field>
-            <Field label="Status" error={form.formState.errors.status?.message}>
-              <NativeSelect {...form.register("status")}>
-                {CLASS_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {status.charAt(0).toUpperCase() + status.slice(1)}
-                  </option>
-                ))}
-              </NativeSelect>
             </Field>
             <Field
               label="Monthly fee (RM)"

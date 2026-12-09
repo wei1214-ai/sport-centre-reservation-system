@@ -18,7 +18,9 @@ export async function ClassBrowser({
   params: ClassFilters;
 }) {
   const supabase = await createSupabaseServerClient();
-  const { classes, sports } = await listBrowsableClasses(supabase, customerId, params);
+  const { classes, sports } = await listBrowsableClasses(supabase, customerId, params, {
+    hideFull: true,
+  });
 
   return (
     <div className="grid gap-6">
@@ -42,12 +44,6 @@ export async function ClassBrowser({
             <option value="beginner">Beginner</option>
             <option value="intermediate">Intermediate</option>
             <option value="advanced">Advanced</option>
-          </NativeSelect>
-        </Field>
-        <Field label="Seats">
-          <NativeSelect name="availability" defaultValue={params.availability ?? ""}>
-            <option value="">Show all</option>
-            <option value="open">Seats available</option>
           </NativeSelect>
         </Field>
         <Field label="Sort by">

@@ -151,7 +151,7 @@ async function loadFacts(supabase: Client, classId: string, customerId: string) 
       : null,
     enrolled
       ? `Venue: ${venueName ?? "To be confirmed"}${venueLocation ? `, ${venueLocation}` : ""}`
-      : "Venue: confirmed after enrolment",
+      : null,
     `Coach: ${trainerProfile?.full_name ?? "To be announced"}${
       trainer?.specialization ? ` (${trainer.specialization})` : ""
     }`,

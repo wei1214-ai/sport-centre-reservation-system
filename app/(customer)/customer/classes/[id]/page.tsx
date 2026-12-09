@@ -71,11 +71,11 @@ export default async function ClassDetailPage({ params }: { params: Promise<{ id
                     {formatDayLabel(s.start_time)} · {formatTimeOnly(s.start_time)} –{" "}
                     {formatTimeOnly(s.end_time)}
                   </p>
-                  <p className="text-[0.78rem] text-subtle">
-                    {c.myStatus === "active"
-                      ? (s.facilityName ?? "Venue to be confirmed")
-                      : "Venue confirmed after enrolment"}
-                  </p>
+                  {c.myStatus === "active" ? (
+                    <p className="text-[0.78rem] text-subtle">
+                      {s.facilityName ?? "Venue to be confirmed"}
+                    </p>
+                  ) : null}
                 </div>
               ))
             ) : (

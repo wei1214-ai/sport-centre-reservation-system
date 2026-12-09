@@ -29,7 +29,6 @@ const map: Record<string, { label: string; tone: Tone }> = {
   maintenance: { label: "Maintenance", tone: "warning" },
   late: { label: "Late", tone: "warning" },
   pending: { label: "Pending", tone: "warning" },
-  archived: { label: "Archived", tone: "neutral" },
   closed: { label: "Closed", tone: "neutral" },
   expired: { label: "Expired", tone: "neutral" },
   refunded: { label: "Refunded", tone: "neutral" },

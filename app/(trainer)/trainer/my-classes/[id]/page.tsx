@@ -7,7 +7,7 @@ import { formatPrice } from "@/lib/utils";
 import { formatDayLabel, formatTimeOnly, perSessionPrice } from "@/lib/format";
 import { ClassDialog, type ClassFormValues } from "@/components/trainer/class-dialogs";
 import { SessionDialog } from "@/components/trainer/session-dialogs";
-import { ClassStatusMenu } from "@/components/trainer/class-status-menu";
+import { CancelClassButton } from "@/components/trainer/cancel-class-button";
 import { listAvailableFacilities } from "@/lib/trainer";
 
 export const metadata = { title: "Class details" };
@@ -74,7 +74,8 @@ export default async function ClassDetailPage({
           />
         </div>
         <div className="flex items-center gap-2">
-          <ClassStatusMenu classId={cls.id} status={cls.status} />
+          <CancelClassButton classId={cls.id} classTitle={cls.title} status={cls.status} />
+          {cls.status === "active" ? (
           <SessionDialog
             mode="create"
             classes={[{
@@ -88,6 +89,7 @@ export default async function ClassDetailPage({
             triggerLabel="Schedule sessions"
             triggerSize="sm"
           />
+          ) : null}
           <ClassDialog
             mode="edit"
             existing={{
@@ -100,7 +102,6 @@ export default async function ClassDetailPage({
               capacity: cls.capacity,
               fee: cls.fee,
               sessionsPerMonth: cls.sessions_per_month ?? 8,
-              status: cls.status === "archived" ? "archived" : "active",
             }}
             triggerLabel="Edit"
             triggerVariant="outline"

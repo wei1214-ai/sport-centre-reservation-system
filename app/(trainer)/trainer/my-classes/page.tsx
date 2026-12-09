@@ -7,7 +7,7 @@ import {
 } from "@/lib/trainer";
 import { PageHeader, EmptyState, StatBlock } from "@/components/ui/primitives";
 import { ClassDialog } from "@/components/trainer/class-dialogs";
-import { ClassStatusMenu } from "@/components/trainer/class-status-menu";
+import { CancelClassButton } from "@/components/trainer/cancel-class-button";
 import { StatusPill } from "@/components/shared/status";
 import { formatPrice } from "@/lib/utils";
 import { perSessionPrice } from "@/lib/format";
@@ -82,7 +82,7 @@ export default async function MyClassesPage() {
                 <div className="flex items-center gap-2">
                   <StatusPill value={cls.difficulty_level} />
                   <StatusPill value={cls.status} />
-                  <ClassStatusMenu classId={cls.id} status={cls.status} />
+                  <CancelClassButton classId={cls.id} classTitle={cls.title} status={cls.status} />
                 </div>
               </div>
             );
