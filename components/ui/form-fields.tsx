@@ -52,18 +52,21 @@ export function Textarea({ className, ...props }: React.ComponentProps<"textarea
 export const NativeSelect = React.forwardRef<
   HTMLSelectElement,
   React.ComponentProps<"select">
->(function NativeSelect({ className, ...props }, ref) {
+>(function NativeSelect({ className, disabled, ...props }, ref) {
   return (
     <span className="relative block w-full min-w-0">
       <select
         ref={ref}
-        className={cn("input w-full min-w-0 appearance-none bg-surface pr-10", className)}
+        disabled={disabled}
+        className={cn("input w-full min-w-0 appearance-none bg-surface", disabled ? "pr-3" : "pr-10", className)}
         {...props}
       />
-      <ChevronDown
-        className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-subtle"
-        aria-hidden
-      />
+      {disabled ? null : (
+        <ChevronDown
+          className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-subtle"
+          aria-hidden
+        />
+      )}
     </span>
   );
 });

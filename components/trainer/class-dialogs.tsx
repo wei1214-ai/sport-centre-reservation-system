@@ -29,7 +29,6 @@ export type ClassFormValues = {
   capacity: number;
   /** Monthly class fee in RM, set by the trainer. */
   fee: number;
-  sessionsPerMonth: number;
 };
 
 export type ClassFacilityOption = {
@@ -97,7 +96,6 @@ export function ClassDialog({
           difficulty: existing.difficulty,
           capacity: existing.capacity,
           fee: existing.fee,
-          sessionsPerMonth: existing.sessionsPerMonth ?? 8,
         }
       : {
           title: "",
@@ -107,16 +105,12 @@ export function ClassDialog({
           difficulty: "beginner",
           capacity: 12,
           fee: 160,
-          sessionsPerMonth: 8,
         },
   });
 
   const watchedFee = form.watch("fee");
-  const watchedTimes = form.watch("sessionsPerMonth");
   const perSession =
-    typeof watchedFee === "number" && typeof watchedTimes === "number"
-      ? perSessionPrice(watchedFee, watchedTimes)
-      : 0;
+    typeof watchedFee === "number" ? perSessionPrice(watchedFee, SCHEDULE_BATCH_SIZE) : 0;
 
   const onSubmit = form.handleSubmit(async (values) => {
     setServerError(null);
@@ -182,11 +176,11 @@ export function ClassDialog({
         {triggerLabel}
       </Button>
       <DialogContent
-        title={mode === "create" ? "New class" : `Edit · ${existing?.title}`}
+        title={mode === "create" ? "New class" : "Edit class"}
         description={
           mode === "create"
             ? "Set the class details, venue and first sessions. Creating the class also books the facility for every session."
-            : "Update the class details. Fees are monthly; the per-session price is derived automatically."
+            : "Update the class details. Sport, difficulty and fee cannot be changed. Sessions are fixed at 4 per month."
         }
       >
         <form onSubmit={onSubmit} className="grid gap-3.5" noValidate>
@@ -206,14 +200,14 @@ export function ClassDialog({
 
           <div className="grid gap-3.5 sm:grid-cols-2">
             <Field label="Sport type" required error={form.formState.errors.sportType?.message}>
-              <NativeSelect {...form.register("sportType")}>
+              <NativeSelect {...form.register("sportType")} disabled={mode === "edit"}>
                 {SPORT_TYPES.map((sport) => (
                   <option key={sport} value={sport}>{sport}</option>
                 ))}
               </NativeSelect>
             </Field>
             <Field label="Difficulty" required error={form.formState.errors.difficulty?.message}>
-              <NativeSelect {...form.register("difficulty")}>
+              <NativeSelect {...form.register("difficulty")} disabled={mode === "edit"}>
                 {CLASS_DIFFICULTIES.map((level) => (
                   <option key={level} value={level}>
                     {level.charAt(0).toUpperCase() + level.slice(1)}
@@ -236,37 +230,16 @@ export function ClassDialog({
             <Field
               label="Monthly fee (RM)"
               required
-              hint={
-                watchedTimes > 0
-                  ? `≈ ${formatPrice(perSession)} per session`
-                  : undefined
-              }
+              hint={`≈ ${formatPrice(perSession)} per session · 4 sessions per month`}
               error={form.formState.errors.fee?.message}
             >
               <Input
                 type="number"
                 min={0}
                 step={0.5}
+                readOnly={mode === "edit"}
                 data-error={!!form.formState.errors.fee}
                 {...form.register("fee")}
-              />
-            </Field>
-            <Field
-              label="Sessions per month"
-              required
-              hint={
-                watchedFee > 0 && watchedTimes > 0
-                  ? `${formatPrice(watchedFee)}/month · ${formatPrice(perSession)}/session`
-                  : "e.g. 8 sessions per month"
-              }
-              error={form.formState.errors.sessionsPerMonth?.message}
-            >
-              <Input
-                type="number"
-                min={1}
-                max={31}
-                data-error={!!form.formState.errors.sessionsPerMonth}
-                {...form.register("sessionsPerMonth")}
               />
             </Field>
             <Field
@@ -280,7 +253,7 @@ export function ClassDialog({
               />
             </Field>
             <Field
-              label="FAQ notes (used by the assistant)"
+              label="FAQ notes"
               className="sm:col-span-2"
               hint="Equipment, what to bring, cancellation or refund rules. Students' questions are answered from this text."
               error={form.formState.errors.faqNotes?.message}

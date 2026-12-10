@@ -420,11 +420,6 @@ export const classSchema = z.object({
     .number()
     .min(0, "Monthly fee must be zero or more")
     .max(99999, "Monthly fee is too large"),
-  sessionsPerMonth: z.coerce
-    .number()
-    .int("Sessions per month must be a whole number")
-    .min(1, "At least 1 session per month")
-    .max(31, "At most 31 sessions per month"),
 });
 
 export const sessionSchema = z

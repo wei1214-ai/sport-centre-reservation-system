@@ -16,6 +16,7 @@ import {
   trainerProfileSchema,
   zodFieldErrors,
 } from "@/lib/validators";
+import { SCHEDULE_BATCH_SIZE } from "@/lib/constants";
 import { combineLocalDateTime } from "@/lib/format";
 import { shortCalendarDate } from "@/lib/schedule";
 import {
@@ -129,7 +130,7 @@ export async function createClassWithSessionsAction(
       capacity: values.capacity,
       // `fee` is the MONTHLY class fee in RM (set by the trainer).
       fee: values.fee,
-      sessions_per_month: values.sessionsPerMonth,
+      sessions_per_month: SCHEDULE_BATCH_SIZE,
       status: "active",
     })
     .select("id")
@@ -174,11 +175,81 @@ export async function updateClassAction(
   const owned = await ctx.supabase
     .schema("public")
     .from("sports_classes")
-    .select("id")
+    .select("id, status, sport_type, difficulty_level, capacity, fee, sessions_per_month")
     .eq("id", classId)
     .eq("trainer_id", ctx.trainer.id)
     .maybeSingle();
   if (!owned.data) return failure("Class not found in your classes.");
+  const current = owned.data;
+
+  if (current.status === "cancelled") {
+    return failure("Cancelled classes cannot be edited. Create a new class instead.");
+  }
+
+  // Sport, difficulty and fee are fixed at creation. Capacity stays editable
+  // within the enrolled count and booked-venue limits below; title,
+  // description and FAQ notes stay freely editable.
+  const [{ count: enrolledCount }, { data: scheduledSessions }] = await Promise.all([
+    ctx.supabase
+      .schema("public")
+      .from("class_enrollments")
+      .select("id", { count: "exact", head: true })
+      .eq("class_id", classId)
+      .eq("status", "active"),
+    ctx.supabase
+      .schema("public")
+      .from("class_sessions")
+      .select("id")
+      .eq("class_id", classId)
+      .eq("session_status", "scheduled")
+      .gte("start_time", new Date().toISOString()),
+  ]);
+  const enrolled = enrolledCount ?? 0;
+  const scheduled = scheduledSessions ?? [];
+
+  let minBookedCapacity: number | null = null;
+  if (scheduled.length) {
+    const { data: bookings } = await ctx.supabase
+      .schema("public")
+      .from("facility_bookings")
+      .select("facility_id")
+      .in(
+        "session_id",
+        scheduled.map((s) => s.id),
+      );
+    const facilityIds = [...new Set((bookings ?? []).map((b) => b.facility_id))];
+    if (facilityIds.length) {
+      const { data: venues } = await ctx.supabase
+        .schema("public")
+        .from("facilities")
+        .select("capacity")
+        .in("id", facilityIds);
+      const caps = (venues ?? []).map((v) => v.capacity).filter((c): c is number => !!c && c > 0);
+      if (caps.length) minBookedCapacity = Math.min(...caps);
+    }
+  }
+
+  // Sport, difficulty and fee are fixed at creation and can never change.
+  // Title, capacity, description and FAQ notes remain editable (capacity
+  // still has to respect enrolled students and booked venues below).
+  const errors: Record<string, string> = {};
+  if (values.sportType !== current.sport_type) {
+    errors.sportType = "Sport cannot be changed.";
+  }
+  if (values.difficulty !== current.difficulty_level) {
+    errors.difficulty = "Difficulty cannot be changed.";
+  }
+  if (values.fee !== current.fee) {
+    errors.fee = "Fee cannot be changed.";
+  }
+  if (values.capacity < enrolled) {
+    errors.capacity = `Capacity cannot be below the ${enrolled} enrolled student${enrolled === 1 ? "" : "s"}.`;
+  } else if (minBookedCapacity !== null && values.capacity > minBookedCapacity) {
+    errors.capacity = `Capacity cannot exceed the booked venue limit of ${minBookedCapacity} seats.`;
+  }
+  if (Object.keys(errors).length) {
+    return failure("Some class details are locked.", errors);
+  }
 
   const { error } = await ctx.supabase
     .schema("public")
@@ -191,7 +262,7 @@ export async function updateClassAction(
       difficulty_level: values.difficulty,
       capacity: values.capacity,
       fee: values.fee,
-      sessions_per_month: values.sessionsPerMonth,
+      sessions_per_month: SCHEDULE_BATCH_SIZE,
     })
     .eq("id", classId);
 

@@ -101,7 +101,6 @@ export default async function ClassDetailPage({
               difficulty: cls.difficulty_level,
               capacity: cls.capacity,
               fee: cls.fee,
-              sessionsPerMonth: cls.sessions_per_month ?? 8,
             }}
             triggerLabel="Edit"
             triggerVariant="outline"
