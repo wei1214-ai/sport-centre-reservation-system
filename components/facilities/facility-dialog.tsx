@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Input, NativeSelect, Textarea } from "@/components/ui/form-fields";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { FACILITY_STATUSES } from "@/lib/constants";
 import { createFacilityAction, updateFacilityAction } from "@/lib/facility-actions";
 import { removeFacilityImage, uploadFacilityImage } from "@/lib/facility-image";
 import { useRefresh } from "@/lib/use-refresh";
@@ -20,15 +19,8 @@ import {
   facilityTypeOptions,
   type FacilityFormValues,
 } from "@/lib/validators";
-import type { FacilityStatus } from "@/types/database";
 
 export type FacilityDialogValues = FacilityFormValues;
-
-const STATUS_LABELS: Record<FacilityStatus, string> = {
-  available: "Available",
-  maintenance: "Under maintenance",
-  unavailable: "Unavailable",
-};
 
 export function FacilityDialog({
   mode,
@@ -62,7 +54,6 @@ export function FacilityDialog({
           hourlyRate: existing.hourlyRate,
           openingTime: existing.openingTime,
           closingTime: existing.closingTime,
-          status: existing.status,
           imageUrl: existing.imageUrl ?? "",
         }
       : {
@@ -74,7 +65,6 @@ export function FacilityDialog({
           hourlyRate: 30,
           openingTime: "08:00",
           closingTime: "23:00",
-          status: "available",
           imageUrl: "",
         },
   });
@@ -166,8 +156,8 @@ export function FacilityDialog({
         title={mode === "create" ? "New facility" : `Edit · ${existing?.name}`}
         description={
           mode === "create"
-            ? "Add a bookable facility with its price, capacity, daily operating hours and a photo."
-            : "Update the facility details, price, photo or status. Under-maintenance facilities cannot be booked."
+            ? "Add a bookable facility with its price, capacity, daily operating hours and a photo. New facilities start as available."
+            : "Update the facility details, price, photo or operating hours. Status is changed separately with the Status button."
         }
       >
         <form onSubmit={onSubmit} className="grid gap-3.5" noValidate>
@@ -209,7 +199,7 @@ export function FacilityDialog({
             onError={setImageError}
           />
 
-          <div className="grid gap-3.5 sm:grid-cols-2">
+          <div className="grid items-start gap-3.5 sm:grid-cols-2">
             <Field
               label="Facility type"
               required
@@ -224,16 +214,6 @@ export function FacilityDialog({
               </NativeSelect>
             </Field>
 
-            <Field label="Status" required error={form.formState.errors.status?.message}>
-              <NativeSelect {...form.register("status")}>
-                {FACILITY_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {STATUS_LABELS[status]}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-
             <Field label="Capacity" required error={form.formState.errors.capacity?.message}>
               <Input
                 type="number"
@@ -242,21 +222,6 @@ export function FacilityDialog({
                 inputMode="numeric"
                 data-error={!!form.formState.errors.capacity}
                 {...form.register("capacity")}
-              />
-            </Field>
-
-            <Field
-              label="Price per hour (RM)"
-              required
-              error={form.formState.errors.hourlyRate?.message}
-            >
-              <Input
-                type="number"
-                min={0}
-                step={0.5}
-                inputMode="decimal"
-                data-error={!!form.formState.errors.hourlyRate}
-                {...form.register("hourlyRate")}
               />
             </Field>
 
@@ -285,6 +250,21 @@ export function FacilityDialog({
             </Field>
 
             <Field
+              label="Price per hour (RM)"
+              required
+              error={form.formState.errors.hourlyRate?.message}
+            >
+              <Input
+                type="number"
+                min={0}
+                step={0.5}
+                inputMode="decimal"
+                data-error={!!form.formState.errors.hourlyRate}
+                {...form.register("hourlyRate")}
+              />
+            </Field>
+
+            <Field
               label="Location"
               hint="Shown to customers, e.g. Level 1."
               error={form.formState.errors.location?.message}
@@ -307,6 +287,12 @@ export function FacilityDialog({
               />
             </Field>
           </div>
+
+          <p className="rounded-2xl border border-line bg-page/50 px-3.5 py-3 text-[0.74rem] leading-relaxed text-subtle">
+            {mode === "create"
+              ? "New facilities start as Available. After creating it, use the Status button on the facility page to set a maintenance window (with start and end times) or an unavailability reason."
+              : "Saving these details does not change the facility's status. Use the Status button on this page to set maintenance times or an unavailability reason."}
+          </p>
 
           <div className="flex items-center justify-end gap-2 pt-1">
             <Button

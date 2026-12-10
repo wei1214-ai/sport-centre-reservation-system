@@ -227,7 +227,6 @@ function toRow(values: z.infer<typeof facilitySchema>) {
     // Postgres `time` accepts "HH:MM"; the seconds are added for clarity.
     opening_time: `${values.openingTime}:00`,
     closing_time: `${values.closingTime}:00`,
-    status: values.status,
     // Undefined leaves an existing photo untouched; "" clears it explicitly.
     ...(values.imageUrl !== undefined
       ? { image_url: values.imageUrl.trim() || null }
@@ -257,7 +256,7 @@ export async function createFacilityAction(
   const { data, error } = await supabase
     .schema("public")
     .from("facilities")
-    .insert(toRow(parsed.data))
+    .insert({ ...toRow(parsed.data), status: "available" })
     .select("id")
     .maybeSingle();
 
@@ -265,7 +264,7 @@ export async function createFacilityAction(
   if (!data) return failure("The facility could not be created. Please try again.");
 
   revalidateFacilityViews(data.id);
-  return success("Facility created");
+  return success("Facility created as available");
 }
 
 /* --------------------------------- Update -------------------------------- */
@@ -302,23 +301,10 @@ export async function updateFacilityAction(
   // An update that matches no row returns no error, so check explicitly.
   if (!data) return failure("Facility not found. It may have been removed.");
 
-  // Marking a facility available releases any planned maintenance window so
-  // customers can book again immediately. Best effort: a leftover window is
-  // visible in the schedule and can still be cleared from the Status dialog.
-  if (parsed.data.status === "available") {
-    const { error: releaseError } = await supabase
-      .schema("public")
-      .from("facility_maintenance")
-      .delete()
-      .eq("facility_id", facilityId)
-      .gte("end_time", new Date().toISOString());
-    if (releaseError) {
-      console.error(
-        "[facilities] maintenance window could not be released:",
-        releaseError.message,
-      );
-    }
-  }
+  // Operational status is deliberately not part of this action: the Status
+  // dialog owns it so a maintenance window and its times (or an unavailability
+  // reason) are always captured together. Editing details must not reopen or
+  // close a facility as a side effect.
 
   revalidateFacilityViews(facilityId);
   return success("Facility updated");

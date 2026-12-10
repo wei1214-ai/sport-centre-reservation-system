@@ -101,7 +101,6 @@ export default async function FacilityDetailPage({
     hourlyRate: facility.hourly_rate,
     openingTime: toTimeInput(facility.opening_time),
     closingTime: toTimeInput(facility.closing_time),
-    status: facility.status,
     imageUrl: facility.image_url ?? "",
   };
 

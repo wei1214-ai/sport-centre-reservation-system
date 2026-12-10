@@ -2,7 +2,6 @@ import { z } from "zod";
 import {
   ADMIN_EMAIL_DOMAIN,
   CLASS_DIFFICULTIES,
-  FACILITY_STATUSES,
   FACILITY_TYPES,
   FITNESS_LEVELS,
   GENDERS,
@@ -361,7 +360,6 @@ export const facilitySchema = z
     ),
     openingTime: facilityTimeSchema,
     closingTime: facilityTimeSchema,
-    status: z.enum(FACILITY_STATUSES, "Select a status"),
     /**
      * Public URL returned by the facility photo upload. Undefined means "leave
      * the existing photo untouched"; an empty string clears it.
