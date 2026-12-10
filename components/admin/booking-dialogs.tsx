@@ -39,6 +39,7 @@ export function WalkInBookingDialog({
   const [error, setError] = React.useState<string | null>(null);
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
+  const [ic, setIc] = React.useState("");
   const [slot, setSlot] = React.useState<SlotValue>({
     facilityId: facilities[0]?.id ?? "",
     date: today,
@@ -58,6 +59,7 @@ export function WalkInBookingDialog({
       durationMin: slot.durationMin,
       name,
       phone,
+      ic,
     });
     setBusy(false);
     if (!res.ok) return setError(res.error);
@@ -65,6 +67,7 @@ export function WalkInBookingDialog({
     setOpen(false);
     setName("");
     setPhone("");
+    setIc("");
     setSlot({ ...slot, startMin: null });
     refresh();
   }
@@ -88,6 +91,9 @@ export function WalkInBookingDialog({
               </Field>
               <Field label="Phone number" required>
                 <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="012-345 6789" />
+              </Field>
+              <Field label="IC number" required className="sm:col-span-2">
+                <Input value={ic} onChange={(e) => setIc(e.target.value)} placeholder="900101-14-1234" />
               </Field>
             </div>
             <SlotPicker

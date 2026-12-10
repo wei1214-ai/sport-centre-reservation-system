@@ -301,6 +301,10 @@ const walkInSchema = z.object({
       const digits = v.replace(/\D/g, "");
       return digits.length >= 9 && digits.length <= 13;
     }, "Enter a valid phone number"),
+  ic: z
+    .string()
+    .trim()
+    .refine((v) => v.replace(/\D/g, "").length === 12, "Enter a valid IC number (12 digits)"),
 });
 
 /** F5.13 / F5.14 - the administrator books for a walk-in customer. */
@@ -312,7 +316,7 @@ export async function adminCreateWalkInBookingAction(
 
   const parsed = walkInSchema.safeParse(input);
   if (!parsed.success) return failure(parsed.error.issues[0]?.message ?? "Check the details.");
-  const { name, phone, ...slot } = parsed.data;
+  const { name, phone, ic, ...slot } = parsed.data;
 
   const checked = await validateSlot(supabase, slot);
   if (!checked.ok) return failure(checked.error);
@@ -329,6 +333,7 @@ export async function adminCreateWalkInBookingAction(
       status: "confirmed",
       walk_in_name: name,
       walk_in_phone: phone,
+      walk_in_ic: ic,
     })
     .select("id")
     .maybeSingle();

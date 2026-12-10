@@ -395,7 +395,7 @@ export function facilityTypeOptions(current?: string | null): string[] {
 /* ---------------- Trainer module schemas ---------------- */
 
 export const classSchema = z.object({
-  title: z.string().trim().min(3, "Title is required").max(120, "Title is too long"),
+  title: z.string().trim().min(3, "Title must be at least 3 characters").max(120, "Title is too long"),
   sportType: z.enum(SPORT_TYPES, "Select a sport"),
   description: z
     .string()
@@ -414,7 +414,7 @@ export const classSchema = z.object({
     .number()
     .int("Capacity must be a whole number")
     .min(1, "Capacity must be at least 1")
-    .max(200, "Capacity is too large"),
+    .max(20, "Capacity cannot exceed 20"),
   /** Monthly class fee in RM (set by the trainer). */
   fee: z.coerce
     .number()

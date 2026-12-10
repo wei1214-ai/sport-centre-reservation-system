@@ -1,9 +1,9 @@
 import { AppShell } from "@/components/layout/app-shell";
-import { requireRole } from "@/lib/auth";
+import { requireTrainerContext } from "@/lib/trainer";
 import { logoutAction } from "@/lib/auth-actions";
 
 export default async function TrainerLayout({ children }: LayoutProps<"/trainer">) {
-  const profile = await requireRole("trainer");
+  const { profile, trainer } = await requireTrainerContext();
 
   return (
     <AppShell
@@ -17,9 +17,9 @@ export default async function TrainerLayout({ children }: LayoutProps<"/trainer"
           .map((part) => part[0]?.toUpperCase() ?? "")
           .join(""),
         subtitle: "Trainer",
+        trainerId: trainer?.id,
       }}
       logoutAction={logoutAction}
-      notificationsHref="/trainer/notifications"
     >
       {children}
     </AppShell>

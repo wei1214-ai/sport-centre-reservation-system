@@ -143,7 +143,7 @@ export async function listAllBookings(
   const q = filters.q?.trim().toLowerCase();
   if (q) {
     items = items.filter((b) =>
-      [b.customerName, b.booking_reference, b.facilityName, b.walk_in_phone]
+      [b.customerName, b.booking_reference, b.facilityName, b.walk_in_phone, b.walk_in_ic]
         .filter(Boolean)
         .some((v) => String(v).toLowerCase().includes(q)),
     );

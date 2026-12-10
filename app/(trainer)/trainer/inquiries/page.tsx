@@ -8,7 +8,16 @@ export const metadata = { title: "Inquiries" };
 export default async function InquiriesPage() {
   const { profile, trainer, supabase } = await requireTrainerRecord();
   void profile;
-  void trainer;
+
+  // Opening the inbox counts as reading: stamp read_at on open inquiries so
+  // the red nav badge clears. Ignored until the read_at column is migrated.
+  await supabase
+    .schema("public")
+    .from("class_inquiries")
+    .update({ read_at: new Date().toISOString() })
+    .eq("trainer_id", trainer.id)
+    .eq("inquiry_status", "open")
+    .is("read_at", null);
 
   const inquiries = await listTrainerInquiries(supabase, trainer.id);
   const labels = await listCustomerProfileLabels(supabase, inquiries.map((i) => i.customer_id));

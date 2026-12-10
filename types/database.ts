@@ -215,6 +215,7 @@ export interface Database {
           /** Set when an administrator books on behalf of a walk-in customer. */
           walk_in_name: string | null;
           walk_in_phone: string | null;
+          walk_in_ic: string | null;
           /** Class this booking serves (null for plain customer bookings). */
           class_id: string | null;
           /** Session this booking reserves the facility for. */
@@ -300,6 +301,8 @@ export interface Database {
           source: "ai" | "trainer";
           created_at: string;
           replied_at: string | null;
+          /** Set when the trainer has opened the inbox; drives the red badge. */
+          read_at: string | null;
         };
         Insert: Partial<Omit<Database["public"]["Tables"]["class_inquiries"]["Row"], "id" | "created_at" | "replied_at">>;
         Update: Partial<Database["public"]["Tables"]["class_inquiries"]["Insert"]>;

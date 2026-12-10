@@ -120,7 +120,8 @@ export default async function AdminBookingsPage({
                   </p>
                   <p className="text-[0.75rem] text-subtle">
                     {b.class_id ? "Booked for a class" : (b.customerName ?? "Customer")}
-                    {b.walk_in_phone ? ` · ${b.walk_in_phone}` : ""} · Ref {b.booking_reference}
+                    {b.walk_in_phone ? ` · ${b.walk_in_phone}` : ""}
+                    {b.walk_in_ic ? ` · IC ${b.walk_in_ic}` : ""} · Ref {b.booking_reference}
                   </p>
                 </div>
                 <AdminBookingActions

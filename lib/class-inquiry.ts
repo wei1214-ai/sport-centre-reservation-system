@@ -168,7 +168,7 @@ async function loadFacts(supabase: Client, classId: string, customerId: string) 
       : "Trainer FAQ: not provided (equipment, cancellation and refund policy unknown)",
   ].filter((line): line is string => Boolean(line));
 
-  return { cls, facts: lines.join("\n"), trainerUserId: trainer?.user_id ?? null };
+  return { cls, facts: lines.join("\n") };
 }
 
 export async function answerClassQuestion(input: {
@@ -247,21 +247,6 @@ ${question}`;
       inquiry_status: "open",
       source: "coach",
     });
-
-  // Best-effort: let the coach know a new inquiry is waiting.
-  if (!error && loaded.trainerUserId) {
-    try {
-      await writer
-        .schema("public")
-        .from("notifications")
-        .insert({
-          user_id: loaded.trainerUserId,
-          title: "New inquiry",
-          message: question.slice(0, 200),
-          notification_type: "general",
-        });
-    } catch {}
-  }
 
   return { answer: null, escalated: !error };
 }

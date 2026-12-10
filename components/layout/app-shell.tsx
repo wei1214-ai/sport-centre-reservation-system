@@ -4,7 +4,6 @@ import * as React from "react";
 import { usePathname } from "next/navigation";
 import Link from "next/link";
 import {
-  Bell,
   BookMarked,
   Building2,
   CalendarCheck,
@@ -22,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 
+import { InquiryBadge } from "@/components/layout/inquiry-badge";
 import { Logo } from "@/components/layout/logo";
 import { InitialsAvatar } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
@@ -32,6 +32,8 @@ export type NavItem = {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   exact?: boolean;
+  /** Show the open-inquiries red count badge (trainer Inquiries item). */
+  badge?: boolean;
 };
 
 export type CurrentUser = {
@@ -39,6 +41,8 @@ export type CurrentUser = {
   role: string;
   initials: string;
   subtitle?: string;
+  /** Trainer record id, used for the inquiries badge. */
+  trainerId?: string;
 };
 
 const NAV: Record<UserRole, NavItem[]> = {
@@ -56,7 +60,7 @@ const NAV: Record<UserRole, NavItem[]> = {
     { href: "/facilities", label: "Facilities", icon: Building2 },
     { href: "/trainer/my-classes", label: "My classes", icon: BookMarked },
     { href: "/trainer/class-sessions", label: "Sessions", icon: CalendarRange },
-    { href: "/trainer/inquiries", label: "Inquiries", icon: MessageSquareText },
+    { href: "/trainer/inquiries", label: "Inquiries", icon: MessageSquareText, badge: true },
   ],
   admin: [
     { href: "/admin", label: "Home", icon: LayoutDashboard, exact: true },
@@ -82,14 +86,11 @@ export function AppShell({
   role,
   user,
   logoutAction,
-  notificationsHref,
   children,
 }: {
   role: UserRole;
   user: CurrentUser;
   logoutAction: () => void | Promise<void>;
-  /** When set, a bell icon in the header links to this page. */
-  notificationsHref?: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -123,6 +124,7 @@ export function AppShell({
             )}
           >
             {item.label}
+            {item.badge && user.trainerId ? <InquiryBadge trainerId={user.trainerId} /> : null}
           </Link>
         );
       })}
@@ -147,6 +149,7 @@ export function AppShell({
           >
             <item.icon className="size-4" />
             {item.label}
+            {item.badge && user.trainerId ? <InquiryBadge trainerId={user.trainerId} /> : null}
           </Link>
         );
       })}
@@ -178,15 +181,6 @@ export function AppShell({
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            {notificationsHref ? (
-              <Link
-                href={notificationsHref}
-                aria-label="Notifications"
-                className="grid size-9 place-items-center rounded-full border border-line bg-white/60 text-ink transition-colors hover:bg-white"
-              >
-                <Bell className="size-4.5" />
-              </Link>
-            ) : null}
             <UserMenu
               user={user}
               logoutAction={logoutAction}
