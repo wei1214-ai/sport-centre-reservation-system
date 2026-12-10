@@ -172,21 +172,51 @@ export async function getClassDetail(
     .maybeSingle();
   if (!cls) return null;
 
-  const [{ classes }, sessionRes, trainerRow] = await Promise.all([
-    listBrowsableClasses(supabase, customerId),
-    supabase
-      .schema("public")
-      .from("class_sessions")
-      .select("*")
-      .eq("class_id", classId)
-      .eq("session_status", "scheduled")
-      .gte("end_time", new Date().toISOString())
-      .order("start_time", { ascending: true }),
-    supabase.schema("public").from("trainers").select("*").eq("id", cls.trainer_id).maybeSingle(),
-  ]);
+  // Only this class's data — deliberately NOT listBrowsableClasses(), which
+  // loads every class/session/enrollment just to find one card.
+  const [sessionRes, trainerRow, enrolledCountRes, myEnrollmentRes, trainers] =
+    await Promise.all([
+      supabase
+        .schema("public")
+        .from("class_sessions")
+        .select("*")
+        .eq("class_id", classId)
+        .eq("session_status", "scheduled")
+        .gte("end_time", new Date().toISOString())
+        .order("start_time", { ascending: true }),
+      supabase.schema("public").from("trainers").select("*").eq("id", cls.trainer_id).maybeSingle(),
+      supabase
+        .schema("public")
+        .from("class_enrollments")
+        .select("id", { count: "exact", head: true })
+        .eq("class_id", classId)
+        .eq("status", "active"),
+      supabase
+        .schema("public")
+        .from("class_enrollments")
+        .select("status")
+        .eq("class_id", classId)
+        .eq("customer_id", customerId)
+        .order("enrolled_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      trainerInfo(supabase, [cls.trainer_id]),
+    ]);
 
-  const card = classes.find((c) => c.id === classId);
-  if (!card) return null;
+  if (cls.status !== "active") return null;
+
+  const trainer = trainers.get(cls.trainer_id);
+  const enrolled = enrolledCountRes.count ?? 0;
+  const upcomingSessions = sessionRes.data ?? [];
+  const card: ClassCard = {
+    ...cls,
+    trainerName: trainer?.name ?? null,
+    specialization: trainer?.specialization ?? null,
+    enrolled,
+    seatsLeft: Math.max(cls.capacity - enrolled, 0),
+    nextSession: upcomingSessions[0]?.start_time ?? null,
+    myStatus: myEnrollmentRes.data?.status ?? null,
+  };
 
   const sessions = sessionRes.data ?? [];
   const facilityBySession = new Map<string, string>();

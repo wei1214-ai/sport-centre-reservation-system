@@ -230,7 +230,12 @@ export function ClassDialog({
             <Field
               label="Monthly fee (RM)"
               required
-              hint={`≈ ${formatPrice(perSession)} per session · 4 sessions per month`}
+              hint={
+                <>
+                  <span className="block">≈ {formatPrice(perSession)} per session</span>
+                  <span className="block">4 sessions per month</span>
+                </>
+              }
               error={form.formState.errors.fee?.message}
             >
               <Input
