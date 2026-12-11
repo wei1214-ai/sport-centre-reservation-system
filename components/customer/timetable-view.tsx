@@ -121,7 +121,7 @@ export function TimetableView({ items, today }: { items: TimetableEntry[]; today
       </div>
 
       <div className="overflow-x-auto">
-        <div className="grid min-w-[44rem] grid-cols-7 gap-2">
+        <div className="grid min-w-[44rem] grid-cols-7 gap-2 p-1">
           {days.slice(0, 7).map((d) => (
             <p key={d} className="px-1 text-[0.72rem] font-medium uppercase tracking-wide text-subtle">
               {label(d, { weekday: "short" })}
@@ -138,7 +138,9 @@ export function TimetableView({ items, today }: { items: TimetableEntry[]; today
                   "surface grid content-start gap-1.5 p-2",
                   mode === "week" ? "min-h-40" : "min-h-24",
                   !inMonth && "opacity-45",
-                  d === today && "ring-2 ring-ink/70",
+                  // Inset shadow (not ring) so the today outline is never
+                  // clipped by the scroll container's edges.
+                  d === today && "shadow-[inset_0_0_0_2px_rgba(12,12,13,0.7)]",
                 )}
               >
                 <p className="text-[0.75rem] font-medium text-ink">{label(d, { day: "numeric" })}</p>
@@ -148,12 +150,12 @@ export function TimetableView({ items, today }: { items: TimetableEntry[]; today
                     type="button"
                     onClick={() => setSelected(item)}
                     className={cn(
-                      "rounded-lg px-2 py-1 text-left text-[0.7rem] leading-tight",
+                      "w-full min-w-0 overflow-hidden rounded-lg px-2 py-1 text-left text-[0.7rem] leading-tight",
                       chipClass(item.kind, item.status),
                     )}
                   >
                     <span className="block font-medium">{formatTimeOnly(item.start)}</span>
-                    <span className="block truncate">{item.title}</span>
+                    <span className="line-clamp-2 break-words">{item.title}</span>
                   </button>
                 ))}
                 {list.length > shown.length ? (
