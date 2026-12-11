@@ -1,21 +1,33 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { format } from "date-fns";
-import { TZDate } from "@date-fns/tz";
+import "server-only";
 
-import { DISPLAY_TIMEZONE } from "@/lib/format";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+import {
+  bookingEmail,
+  classEmail,
+  startsByEndOfTomorrow,
+  tomorrowWindow,
+  type Place,
+  type ProfileLite,
+} from "@/lib/reminder-email";
 
 /**
- * Sends tomorrow's booking / class reminders through Brevo.
+ * Sends booking / class reminders through Brevo.
  *
- * Two entry points:
- *   runDailyReminders()            — Vercel cron, every day at 09:00 MYT
- *   sendBookingReminderIfSoon(id)  — called right after a customer books,
- *                                    but only when the slot starts within 24h
- *                                    (so a booking made after the cron run is
- *                                    not left without a reminder).
+ * Entry points:
+ *   runDailyReminders()            - Vercel cron, every day at 09:00 MYT: emails
+ *                                    for everything that starts tomorrow.
+ *   sendBookingReminderIfSoon(id)  - called right after a customer books: emails
+ *                                    at once when the slot starts today or
+ *                                    tomorrow, because the 09:00 run for that day
+ *                                    has already passed (or will not cover it).
+ *   refreshBookingReminder(id)     - called after a booking is rescheduled: the
+ *                                    old reminder no longer applies, so it is
+ *                                    cleared and the new time is checked again.
  *
- * Both paths write to public.email_reminders so a reminder for the same
- * recipient and the same booking/session is sent at most once.
+ * Every send is written to public.email_reminders, so one recipient receives at
+ * most one reminder per booking / session (until the booking moves).
+ * Bookings made by an administrator for a walk-in customer are never emailed.
  */
 
 const SENDER_NAME = "Unity Sportsplex";
@@ -27,16 +39,15 @@ const MAX_EMAILS_PER_RUN = 80;
 type Admin = SupabaseClient;
 type ReminderKind = "booking" | "class_session";
 
-type ProfileLite = { id: string; email: string | null; full_name: string | null };
-type FacilityLite = { id: string; name: string };
 type BookingLite = {
   id: string;
   customer_id: string;
   facility_id: string;
   start_time: string;
+  end_time: string;
   booking_reference: string;
 };
-type SessionLite = { id: string; class_id: string; start_time: string };
+type SessionLite = { id: string; class_id: string; start_time: string; end_time: string };
 type ClassLite = { id: string; title: string };
 type EnrollmentLite = { class_id: string; customer_id: string };
 
@@ -52,8 +63,7 @@ export type ReminderSummary = {
 
 function getAdmin(): Admin | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
 
   return createClient(url, key, {
@@ -61,48 +71,9 @@ function getAdmin(): Admin | null {
   });
 }
 
-/** UTC bounds of "tomorrow" in the centre's timezone, as ISO strings. */
-function tomorrowWindow() {
-  const now = new TZDate(Date.now(), DISPLAY_TIMEZONE);
-  const start = new TZDate(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + 1,
-    0,
-    0,
-    0,
-    DISPLAY_TIMEZONE,
-  );
-  const end = new TZDate(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + 2,
-    0,
-    0,
-    0,
-    DISPLAY_TIMEZONE,
-  );
-  return {
-    startISO: new Date(start.getTime()).toISOString(),
-    endISO: new Date(end.getTime()).toISOString(),
-  };
-}
-
-function formatWhen(iso: string, pattern = "EEEE d MMMM yyyy, h:mm a") {
-  return format(new TZDate(new Date(iso), DISPLAY_TIMEZONE), pattern);
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /* --------------------------------- Email ---------------------------------- */
 
-async function sendEmail(to: string, subject: string, html: string) {
+async function sendEmail(to: string, content: { subject: string; html: string; text: string }) {
   const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) throw new Error("BREVO_API_KEY is not set");
 
@@ -116,8 +87,10 @@ async function sendEmail(to: string, subject: string, html: string) {
     body: JSON.stringify({
       sender: { name: SENDER_NAME, email: SENDER_EMAIL },
       to: [{ email: to }],
-      subject,
-      htmlContent: html,
+      subject: content.subject,
+      htmlContent: content.html,
+      // A plain-text version helps the message avoid spam filters.
+      textContent: content.text,
     }),
   });
 
@@ -125,78 +98,6 @@ async function sendEmail(to: string, subject: string, html: string) {
     const detail = (await res.text()).slice(0, 200);
     throw new Error(`Brevo ${res.status}: ${detail}`);
   }
-}
-
-function layout(title: string, greeting: string, lines: string[]) {
-  const body = lines
-    .map(
-      (line) =>
-        `<p style="margin:8px 0;color:#4a4740;font-size:14px;line-height:1.6">${line}</p>`,
-    )
-    .join("");
-
-  return `<!doctype html>
-<html>
-  <body style="margin:0;padding:24px;background:#f6f5f0;font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-      <tr>
-        <td align="center">
-          <table role="presentation" width="100%" style="max-width:520px;background:#ffffff;border-radius:16px">
-            <tr>
-              <td style="padding:28px">
-                <p style="margin:0 0 4px;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#8a8578">Unity Sportsplex</p>
-                <h1 style="margin:0 0 16px;font-size:20px;color:#16150f">${escapeHtml(title)}</h1>
-                <p style="margin:8px 0;color:#4a4740;font-size:14px;line-height:1.6">${greeting}</p>
-                ${body}
-                <p style="margin:20px 0 0;color:#8a8578;font-size:12px;line-height:1.5">
-                  This is an automated reminder. Please do not reply to this email.
-                </p>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>`;
-}
-
-function firstName(profile: ProfileLite) {
-  const name = profile.full_name?.trim() || profile.email?.split("@")[0] || "there";
-  return escapeHtml(name.split(/\s+/)[0] ?? name);
-}
-
-function bookingEmail(
-  profile: ProfileLite,
-  facilityName: string,
-  booking: Pick<BookingLite, "start_time" | "booking_reference">,
-) {
-  const subject = `Reminder: your booking tomorrow at ${formatWhen(booking.start_time, "h:mm a")}`;
-  const html = layout(
-    `Your booking at ${escapeHtml(facilityName)} is tomorrow`,
-    `Hi ${firstName(profile)},`,
-    [
-      `This is a reminder for your booking at <strong>${escapeHtml(facilityName)}</strong>.`,
-      `<strong>When:</strong> ${formatWhen(booking.start_time)}`,
-      `<strong>Booking reference:</strong> ${escapeHtml(booking.booking_reference)}`,
-      `If you can no longer make it, please cancel it from <em>My bookings</em> so the slot is released for someone else.`,
-    ],
-  );
-  return { subject, html };
-}
-
-function classEmail(profile: ProfileLite, title: string, startISO: string) {
-  const subject = `Reminder: ${title} tomorrow at ${formatWhen(startISO, "h:mm a")}`;
-  const html = layout(
-    `${escapeHtml(title)} is tomorrow`,
-    `Hi ${firstName(profile)},`,
-    [
-      `This is a reminder for your class <strong>${escapeHtml(title)}</strong>.`,
-      `<strong>When:</strong> ${formatWhen(startISO)}`,
-      `Please arrive about 10 minutes early so the session can start on time.`,
-    ],
-  );
-  return { subject, html };
 }
 
 /* ------------------------------- Dedupe log ------------------------------- */
@@ -215,12 +116,7 @@ async function sentKeys(admin: Admin, kind: ReminderKind, targetIds: string[]) {
   return new Set(rows.map((row) => `${row.target_id}:${row.customer_id}`));
 }
 
-async function markSent(
-  admin: Admin,
-  kind: ReminderKind,
-  targetId: string,
-  customerId: string,
-) {
+async function markSent(admin: Admin, kind: ReminderKind, targetId: string, customerId: string) {
   // A concurrent send may have inserted the same pair; ignore the conflict.
   await admin
     .schema("public")
@@ -248,16 +144,37 @@ async function profilesById(admin: Admin, ids: string[]) {
 }
 
 async function facilitiesById(admin: Admin, ids: string[]) {
-  if (ids.length === 0) return new Map<string, string>();
+  if (ids.length === 0) return new Map<string, Place>();
 
   const { data } = await admin
     .schema("public")
     .from("facilities")
-    .select("id, name")
+    .select("id, name, location")
     .in("id", ids);
 
-  const rows = (data ?? []) as FacilityLite[];
-  return new Map(rows.map((row) => [row.id, row.name]));
+  const rows = (data ?? []) as { id: string; name: string; location: string | null }[];
+  return new Map(rows.map((row) => [row.id, { name: row.name, location: row.location }]));
+}
+
+/** Where each class session takes place (the facility booked for the session). */
+async function placesBySession(admin: Admin, sessionIds: string[]) {
+  const result = new Map<string, Place>();
+  if (sessionIds.length === 0) return result;
+
+  const { data } = await admin
+    .schema("public")
+    .from("facility_bookings")
+    .select("session_id, facility_id")
+    .in("session_id", sessionIds)
+    .eq("status", "confirmed");
+
+  const rows = (data ?? []) as { session_id: string; facility_id: string }[];
+  const facilities = await facilitiesById(admin, [...new Set(rows.map((r) => r.facility_id))]);
+  rows.forEach((row) => {
+    const place = facilities.get(row.facility_id);
+    if (place) result.set(row.session_id, place);
+  });
+  return result;
 }
 
 /* --------------------------------- Runner --------------------------------- */
@@ -279,8 +196,7 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
     return {
       ...summary,
       ok: false,
-      reason:
-        "SUPABASE_SECRET_KEY (service role key) is not set, so reminders cannot be sent.",
+      reason: "SUPABASE_SECRET_KEY (service role key) is not set, so reminders cannot be sent.",
     };
   }
 
@@ -292,10 +208,12 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
   const { data: bookings, error: bookingError } = await admin
     .schema("public")
     .from("facility_bookings")
-    .select("id, customer_id, facility_id, start_time, booking_reference")
+    .select("id, customer_id, facility_id, start_time, end_time, booking_reference")
     .eq("status", "confirmed")
     // Trainer/session bookings are covered by the class reminder instead.
     .is("session_id", null)
+    // Walk-in bookings belong to the administrator's account, not a customer.
+    .is("walk_in_name", null)
     .gte("start_time", startISO)
     .lt("start_time", endISO)
     .order("start_time", { ascending: true });
@@ -303,14 +221,12 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
   if (bookingError) summary.errors.push(`bookings: ${bookingError.message}`);
 
   const bookingRows = (bookings ?? []) as BookingLite[];
-  const facilities = await facilitiesById(
-    admin,
-    [...new Set(bookingRows.map((row) => row.facility_id))],
-  );
-  const bookingProfiles = await profilesById(
-    admin,
-    [...new Set(bookingRows.map((row) => row.customer_id))],
-  );
+  const facilities = await facilitiesById(admin, [
+    ...new Set(bookingRows.map((row) => row.facility_id)),
+  ]);
+  const bookingProfiles = await profilesById(admin, [
+    ...new Set(bookingRows.map((row) => row.customer_id)),
+  ]);
   const bookingSent = await sentKeys(
     admin,
     "booking",
@@ -321,19 +237,13 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
     const key = `${booking.id}:${booking.customer_id}`;
     const profile = bookingProfiles.get(booking.customer_id);
 
-    if (bookingSent.has(key) || !profile?.email) {
-      summary.bookings.skipped += 1;
-      continue;
-    }
-    if (budget <= 0) {
+    if (bookingSent.has(key) || !profile?.email || budget <= 0) {
       summary.bookings.skipped += 1;
       continue;
     }
 
     try {
-      const facilityName = facilities.get(booking.facility_id) ?? "your facility";
-      const { subject, html } = bookingEmail(profile, facilityName, booking);
-      await sendEmail(profile.email, subject, html);
+      await sendEmail(profile.email, bookingEmail(profile, facilities.get(booking.facility_id), booking));
       await markSent(admin, "booking", booking.id, booking.customer_id);
       summary.bookings.sent += 1;
       budget -= 1;
@@ -350,7 +260,7 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
   const { data: sessions, error: sessionError } = await admin
     .schema("public")
     .from("class_sessions")
-    .select("id, class_id, start_time")
+    .select("id, class_id, start_time, end_time")
     .eq("session_status", "scheduled")
     .gte("start_time", startISO)
     .lt("start_time", endISO)
@@ -363,7 +273,7 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
   if (sessionRows.length > 0) {
     const classIds = [...new Set(sessionRows.map((row) => row.class_id))];
 
-    const [{ data: classes }, { data: enrollments }] = await Promise.all([
+    const [{ data: classes }, { data: enrollments }, places] = await Promise.all([
       admin.schema("public").from("sports_classes").select("id, title").in("id", classIds),
       admin
         .schema("public")
@@ -371,12 +281,14 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
         .select("class_id, customer_id")
         .in("class_id", classIds)
         .eq("status", "active"),
+      placesBySession(
+        admin,
+        sessionRows.map((row) => row.id),
+      ),
     ]);
 
-    const classRows = (classes ?? []) as ClassLite[];
+    const classTitles = new Map(((classes ?? []) as ClassLite[]).map((row) => [row.id, row.title] as const));
     const enrollmentRows = (enrollments ?? []) as EnrollmentLite[];
-
-    const classTitles = new Map(classRows.map((row) => [row.id, row.title] as const));
     const enrolledByClass = new Map<string, string[]>();
 
     for (const enrollment of enrollmentRows) {
@@ -385,10 +297,9 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
       enrolledByClass.set(enrollment.class_id, list);
     }
 
-    const classProfiles = await profilesById(
-      admin,
-      [...new Set(enrollmentRows.map((row) => row.customer_id))],
-    );
+    const classProfiles = await profilesById(admin, [
+      ...new Set(enrollmentRows.map((row) => row.customer_id)),
+    ]);
     const classSent = await sentKeys(
       admin,
       "class_session",
@@ -397,24 +308,18 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
 
     for (const session of sessionRows) {
       const title = classTitles.get(session.class_id) ?? "your class";
-      const customers = enrolledByClass.get(session.class_id) ?? [];
 
-      for (const customerId of customers) {
+      for (const customerId of enrolledByClass.get(session.class_id) ?? []) {
         const key = `${session.id}:${customerId}`;
         const profile = classProfiles.get(customerId);
 
-        if (classSent.has(key) || !profile?.email) {
-          summary.classes.skipped += 1;
-          continue;
-        }
-        if (budget <= 0) {
+        if (classSent.has(key) || !profile?.email || budget <= 0) {
           summary.classes.skipped += 1;
           continue;
         }
 
         try {
-          const { subject, html } = classEmail(profile, title, session.start_time);
-          await sendEmail(profile.email, subject, html);
+          await sendEmail(profile.email, classEmail(profile, title, session, places.get(session.id)));
           await markSent(admin, "class_session", session.id, customerId);
           summary.classes.sent += 1;
           budget -= 1;
@@ -433,11 +338,12 @@ export async function runDailyReminders(): Promise<ReminderSummary> {
 }
 
 /**
- * Sends an immediate reminder for a booking that starts within 24 hours.
+ * Sends an immediate reminder for a booking that starts today or tomorrow.
  *
- * Called right after a booking is paid, so customers who book after the 09:00
- * cron run still receive a reminder. Failures are swallowed: a reminder must
- * never break a confirmed booking.
+ * Called right after a booking is paid. Without this, a customer who books
+ * after the 09:00 run for a slot later today or tomorrow would never be
+ * emailed: today's run is over and tomorrow's run looks at the day after.
+ * Walk-in bookings are skipped. Throws on failure, so callers must catch.
  */
 export async function sendBookingReminderIfSoon(bookingId: string): Promise<void> {
   const admin = getAdmin();
@@ -447,21 +353,18 @@ export async function sendBookingReminderIfSoon(bookingId: string): Promise<void
     .schema("public")
     .from("facility_bookings")
     .select(
-      "id, customer_id, facility_id, start_time, booking_reference, status, session_id",
+      "id, customer_id, facility_id, start_time, end_time, booking_reference, status, session_id, walk_in_name",
     )
     .eq("id", bookingId)
     .maybeSingle();
 
   const booking = data as
-    | (BookingLite & { status: string; session_id: string | null })
+    | (BookingLite & { status: string; session_id: string | null; walk_in_name: string | null })
     | null;
 
-  if (!booking || booking.status !== "confirmed" || booking.session_id) return;
-
-  const startMs = new Date(booking.start_time).getTime();
-  const lead = startMs - Date.now();
-  // Already started, or far enough away that the daily cron will cover it.
-  if (lead <= 0 || lead > 24 * 60 * 60 * 1000) return;
+  if (!booking || booking.status !== "confirmed" || booking.session_id || booking.walk_in_name) return;
+  // Already started, or far enough ahead that a later daily run will cover it.
+  if (!startsByEndOfTomorrow(booking.start_time)) return;
 
   const { data: existing } = await admin
     .schema("public")
@@ -473,14 +376,31 @@ export async function sendBookingReminderIfSoon(bookingId: string): Promise<void
     .maybeSingle();
   if (existing) return;
 
-  const profiles = await profilesById(admin, [booking.customer_id]);
-  const profile = profiles.get(booking.customer_id);
+  const profile = (await profilesById(admin, [booking.customer_id])).get(booking.customer_id);
   if (!profile?.email) return;
 
-  const facilities = await facilitiesById(admin, [booking.facility_id]);
-  const facilityName = facilities.get(booking.facility_id) ?? "your facility";
+  const place = (await facilitiesById(admin, [booking.facility_id])).get(booking.facility_id);
 
-  const { subject, html } = bookingEmail(profile, facilityName, booking);
-  await sendEmail(profile.email, subject, html);
+  await sendEmail(profile.email, bookingEmail(profile, place, booking));
   await markSent(admin, "booking", booking.id, booking.customer_id);
+}
+
+/**
+ * Call after a booking has been moved to a new date or time. The reminder that
+ * was already sent was for the old time, so it is cleared and the booking is
+ * checked again: it is emailed now if it starts today or tomorrow, otherwise
+ * the daily run picks it up on the right day. Throws on failure.
+ */
+export async function refreshBookingReminder(bookingId: string): Promise<void> {
+  const admin = getAdmin();
+  if (!admin) return;
+
+  await admin
+    .schema("public")
+    .from("email_reminders")
+    .delete()
+    .eq("kind", "booking")
+    .eq("target_id", bookingId);
+
+  await sendBookingReminderIfSoon(bookingId);
 }

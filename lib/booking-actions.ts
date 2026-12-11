@@ -9,7 +9,7 @@ import { requireActiveProfile, requireRole } from "@/lib/auth";
 import { getFacilityBusyWindows, type BusyWindow } from "@/lib/booking";
 import { PAYMENT_METHODS } from "@/lib/constants";
 import { combineLocalDateTime } from "@/lib/format";
-import { sendBookingReminderIfSoon } from "@/lib/reminders";
+import { refreshBookingReminder, sendBookingReminderIfSoon } from "@/lib/reminders";
 import { callRpc } from "@/lib/rpc";
 import {
   MAX_BOOKING_MINUTES,
@@ -285,6 +285,13 @@ export async function rescheduleBookingAction(
     new_end_time: checked.endISO,
   });
 
+  // The reminder already sent was for the old time; re-check the new one.
+  try {
+    await refreshBookingReminder(booking.id);
+  } catch {
+    // A reminder failure never blocks the reschedule.
+  }
+
   refresh(booking.facility_id);
   return success("Booking rescheduled");
 }
@@ -398,6 +405,13 @@ export async function adminUpdateBookingAction(
     new_start_time: checked.startISO,
     new_end_time: checked.endISO,
   });
+
+  // Same for an administrator moving a booking.
+  try {
+    await refreshBookingReminder(bookingId);
+  } catch {
+    // A reminder failure never blocks the update.
+  }
 
   refresh(slot.facilityId);
   return success("Booking updated");
