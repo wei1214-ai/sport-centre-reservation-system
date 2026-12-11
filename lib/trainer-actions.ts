@@ -758,6 +758,33 @@ export async function reopenSessionAction(_sessionId: string): Promise<ActionRes
 
 /* ------------------------------- Inquiries -------------------------------- */
 
+/** Marks one inquiry read when the trainer opens its conversation. */
+export async function markInquiryReadAction(inquiryId: string): Promise<ActionResult> {
+  const ctx = await requireTrainerRecord();
+
+  const { data: inquiry } = await ctx.supabase
+    .schema("public")
+    .from("class_inquiries")
+    .select("id, trainer_id")
+    .eq("id", inquiryId)
+    .maybeSingle();
+  if (!inquiry) return failure("Inquiry not found.");
+  if (inquiry.trainer_id !== ctx.trainer.id) {
+    return failure("This inquiry is not assigned to you.");
+  }
+
+  const { error } = await ctx.supabase
+    .schema("public")
+    .from("class_inquiries")
+    .update({ read_at: new Date().toISOString() })
+    .eq("id", inquiryId)
+    .is("read_at", null);
+  if (error) return failure(friendlyDb(error, "Inquiry"));
+
+  revalidatePath("/trainer/inquiries");
+  return success("Marked as read");
+}
+
 export async function replyToInquiryAction(
   inquiryId: string,
   reply: string,
@@ -771,7 +798,7 @@ export async function replyToInquiryAction(
   const { data: inquiry } = await ctx.supabase
     .schema("public")
     .from("class_inquiries")
-    .select("id, trainer_id, customer_id, reply")
+    .select("id, trainer_id, customer_id")
     .eq("id", parsed.data.inquiryId)
     .maybeSingle();
   if (!inquiry) return failure("Inquiry not found.");
@@ -779,28 +806,40 @@ export async function replyToInquiryAction(
     return failure("This inquiry is not assigned to you.");
   }
 
-  const replyChanged = inquiry.reply !== parsed.data.reply;
+  // Append this reply as a new message so earlier replies stay visible in
+  // the conversation instead of being overwritten. Ignored only when the
+  // inquiry_messages table has not been migrated yet.
+  const { error: messageError } = await ctx.supabase
+    .schema("public")
+    .from("inquiry_messages")
+    .insert({
+      inquiry_id: parsed.data.inquiryId,
+      sender_role: "coach",
+      sender_id: ctx.profile.id,
+      body: parsed.data.reply,
+    });
+  if (messageError && !/does not exist/i.test(messageError.message)) {
+    return failure(friendlyDb(messageError, "Reply"));
+  }
 
+  // Header is only a status cache now: latest reply lives in the messages.
   const { error } = await ctx.supabase
     .schema("public")
     .from("class_inquiries")
     .update({
-      reply: parsed.data.reply,
       replied_at: new Date().toISOString(),
       inquiry_status: "answered",
-      source: "trainer",
+      source: "coach",
     })
     .eq("id", parsed.data.inquiryId);
   if (error) return failure(friendlyDb(error, "Reply"));
 
-  if (replyChanged) {
-    await notifyCustomer(ctx.supabase, {
-      userId: inquiry.customer_id,
-      title: "Inquiry answered",
-      message: reply,
-      type: "general",
-    });
-  }
+  await notifyCustomer(ctx.supabase, {
+    userId: inquiry.customer_id,
+    title: "Inquiry answered",
+    message: reply,
+    type: "general",
+  });
 
   revalidatePath("/trainer/inquiries");
   revalidatePath("/trainer");

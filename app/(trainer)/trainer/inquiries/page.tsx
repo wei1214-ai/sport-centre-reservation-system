@@ -1,3 +1,4 @@
+import { buildInquiryTimeline } from "@/lib/class-inquiry";
 import { requireTrainerRecord, listTrainerInquiries, listCustomerProfileLabels } from "@/lib/trainer";
 import { PageHeader, EmptyState } from "@/components/ui/primitives";
 import { InquiriesList } from "@/components/trainer/inquiries-list";
@@ -9,18 +10,26 @@ export default async function InquiriesPage() {
   const { profile, trainer, supabase } = await requireTrainerRecord();
   void profile;
 
-  // Opening the inbox counts as reading: stamp read_at on open inquiries so
-  // the red nav badge clears. Ignored until the read_at column is migrated.
-  await supabase
-    .schema("public")
-    .from("class_inquiries")
-    .update({ read_at: new Date().toISOString() })
-    .eq("trainer_id", trainer.id)
-    .eq("inquiry_status", "open")
-    .is("read_at", null);
-
   const inquiries = await listTrainerInquiries(supabase, trainer.id);
   const labels = await listCustomerProfileLabels(supabase, inquiries.map((i) => i.customer_id));
+
+  const { data: allMessages } = inquiries.length
+    ? await supabase
+        .schema("public")
+        .from("inquiry_messages")
+        .select("inquiry_id, sender_role, body, created_at")
+        .in(
+          "inquiry_id",
+          inquiries.map((i) => i.id),
+        )
+        .order("created_at", { ascending: true })
+    : { data: [] as Array<{ inquiry_id: string; sender_role: string; body: string; created_at: string }> };
+  const messagesByInquiry = new Map<string, NonNullable<typeof allMessages>>();
+  for (const m of allMessages ?? []) {
+    const list = messagesByInquiry.get(m.inquiry_id) ?? [];
+    list.push(m);
+    messagesByInquiry.set(m.inquiry_id, list);
+  }
 
   const data: InquiryCardData[] = inquiries.map((inquiry) => {
     const label = labels.get(inquiry.customer_id);
@@ -30,6 +39,9 @@ export default async function InquiriesPage() {
       message: inquiry.message,
       reply: inquiry.reply,
       inquiry_status: inquiry.inquiry_status,
+      source: inquiry.source,
+      read_at: inquiry.read_at,
+      messages: buildInquiryTimeline(inquiry, messagesByInquiry.get(inquiry.id)),
       created_at: inquiry.created_at,
       replied_at: inquiry.replied_at,
       classTitle: inquiry.classTitle,

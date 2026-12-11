@@ -50,14 +50,43 @@ export default async function CustomerInquiriesPage() {
                     Asked {formatDayLabel(inquiry.createdAt)}
                   </p>
                 </div>
-                <StatusPill value={inquiry.status} />
+                <div className="flex shrink-0 items-center gap-2">
+                  {inquiry.reply && !inquiry.customerReadAt ? (
+                    <span
+                      aria-label="Unread reply"
+                      className="size-2 rounded-full bg-[#ff3b30]"
+                    />
+                  ) : null}
+                  <StatusPill value={inquiry.status} />
+                </div>
               </div>
 
               <p className="rounded-[var(--radius-sm)] border border-line bg-page p-3 text-[0.85rem] leading-relaxed text-ink">
                 {inquiry.message}
               </p>
 
-              {inquiry.reply ? (
+              {inquiry.messages.filter((m) => m.role !== "customer").length ? (
+                <div className="grid gap-2">
+                  {inquiry.messages
+                    .filter((m) => m.role !== "customer")
+                    .map((m, idx) => (
+                      <div key={`${m.role}-${idx}`} className="mr-auto max-w-[85%]">
+                        <div
+                          className={`rounded-lg px-3 py-2 text-[0.85rem] leading-relaxed text-ink ${
+                            m.role === "assistant"
+                              ? "border border-line bg-page"
+                              : "border border-brand/20 bg-brand/10"
+                          }`}
+                        >
+                          {m.text}
+                        </div>
+                        <span className="mt-0.5 block text-[0.62rem] text-subtle">
+                          {m.role === "assistant" ? "Assistant" : "Coach"}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              ) : inquiry.reply ? (
                 <div className="grid gap-1">
                   <p className="text-[0.72rem] font-medium uppercase tracking-wide text-subtle">
                     {inquiry.source === "ai" ? "Assistant reply" : "Coach reply"}
@@ -66,7 +95,7 @@ export default async function CustomerInquiriesPage() {
                 </div>
               ) : (
                 <p className="text-[0.8rem] text-subtle">
-                  Waiting for the coach to reply. You will get a notification when they do.
+                  Waiting for the coach to reply.
                 </p>
               )}
             </article>

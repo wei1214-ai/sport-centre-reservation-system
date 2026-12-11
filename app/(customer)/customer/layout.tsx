@@ -13,6 +13,7 @@ export default async function CustomerLayout({
       user={{
         fullName: profile.full_name,
         role: profile.role,
+        userId: profile.id,
         initials: profile.full_name
           .split(/\s+/)
           .slice(0, 2)

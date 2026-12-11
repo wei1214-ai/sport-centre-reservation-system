@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getCurrentProfile } from "@/lib/auth";
-import { answerClassQuestion } from "@/lib/class-inquiry";
+import { answerClassQuestion, buildInquiryTimeline } from "@/lib/class-inquiry";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -77,8 +77,27 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  const rows = data ?? [];
+  const { data: allMessages } = rows.length
+    ? await supabase
+        .schema("public")
+        .from("inquiry_messages")
+        .select("inquiry_id, sender_role, body, created_at")
+        .in(
+          "inquiry_id",
+          rows.map((row) => row.id),
+        )
+        .order("created_at", { ascending: true })
+    : { data: [] as Array<{ inquiry_id: string; sender_role: string; body: string; created_at: string }> };
+  const messagesByInquiry = new Map<string, NonNullable<typeof allMessages>>();
+  for (const m of allMessages ?? []) {
+    const list = messagesByInquiry.get(m.inquiry_id) ?? [];
+    list.push(m);
+    messagesByInquiry.set(m.inquiry_id, list);
+  }
+
   return NextResponse.json(
-    (data ?? []).map((row) => ({
+    rows.map((row) => ({
       id: row.id,
       message: row.message,
       reply: row.reply,
@@ -86,6 +105,7 @@ export async function GET(request: Request) {
       status: row.inquiry_status,
       createdAt: row.created_at,
       repliedAt: row.replied_at,
+      messages: buildInquiryTimeline(row, messagesByInquiry.get(row.id)),
     })),
   );
 }

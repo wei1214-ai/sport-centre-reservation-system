@@ -4,9 +4,12 @@ import "server-only";
  * Minimal Gemini client.
  *
  * Uses the REST endpoint directly (no SDK) and a single model, as requested.
- * Returns null instead of throwing: callers treat a null as "the assistant could
- * not answer" and hand the question to the trainer.
+ * `failed` distinguishes a model/network failure (caller should show
+ * "assistant unavailable") from a successful response whose text is "UNKNOWN"
+ * (caller escalates the question to the trainer).
  */
+
+export type GeminiResult = { text: string | null; failed: boolean };
 
 const MODEL = "gemini-3.5-flash-lite";
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models";
@@ -17,9 +20,9 @@ type GeminiResponse = {
   }>;
 };
 
-export async function askGemini(prompt: string): Promise<string | null> {
+export async function askGemini(prompt: string): Promise<GeminiResult> {
   const key = process.env.GEMINI_API_KEY;
-  if (!key) return null;
+  if (!key) return { text: null, failed: true };
 
   try {
     const response = await fetch(`${ENDPOINT}/${MODEL}:generateContent?key=${key}`, {
@@ -38,7 +41,7 @@ export async function askGemini(prompt: string): Promise<string | null> {
       }),
     });
 
-    if (!response.ok) return null;
+    if (!response.ok) return { text: null, failed: true };
 
     const data = (await response.json()) as GeminiResponse;
     const text = (data.candidates?.[0]?.content?.parts ?? [])
@@ -46,8 +49,8 @@ export async function askGemini(prompt: string): Promise<string | null> {
       .join("")
       .trim();
 
-    return text.length > 0 ? text : null;
+    return { text: text.length > 0 ? text : null, failed: false };
   } catch {
-    return null;
+    return { text: null, failed: true };
   }
 }

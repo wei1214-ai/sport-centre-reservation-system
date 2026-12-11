@@ -166,6 +166,27 @@ export async function changeCustomerPasswordAction(input: {
   return success("Password updated");
 }
 
+/**
+ * Marks this customer's replies in one class as read (called when the chat
+ * drawer opens). Drives the red badge on the customer Inquiries nav item.
+ */
+export async function markClassInquiriesReadAction(classId: string): Promise<ActionResult> {
+  const profile = await requireRole("customer");
+  const supabase = await createSupabaseServerClient();
+
+  const { error } = await supabase
+    .schema("public")
+    .from("class_inquiries")
+    .update({ customer_read_at: new Date().toISOString() })
+    .eq("customer_id", profile.id)
+    .eq("class_id", classId)
+    .not("reply", "is", null)
+    .is("customer_read_at", null);
+  if (error) return failure("Could not mark inquiries as read.");
+
+  return success("Marked as read");
+}
+
 /* ------------------------------ Delete account ----------------------------- */
 
 /**

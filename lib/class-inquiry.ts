@@ -18,9 +18,67 @@ export type ClassAnswer = {
   answer: string | null;
   /** True when the question was written to the trainer's inbox. */
   escalated: boolean;
+  /** True when the model itself failed (no key / HTTP error / timeout). */
+  unavailable: boolean;
 };
 
 type Client = SupabaseClient<Database>;
+
+export type InquiryTimelineMessage = {
+  role: "customer" | "assistant" | "coach";
+  text: string;
+  createdAt: string | null;
+};
+
+/**
+ * Builds the chat timeline for one inquiry: the customer's question first,
+ * then every stored reply message in order. When no message rows exist yet
+ * (pre-migration, or replies from before threads), the single legacy reply
+ * snapshot is synthesised as one message so nothing disappears.
+ */
+export function buildInquiryTimeline(
+  inquiry: {
+    message: string;
+    reply: string | null;
+    source: string;
+    created_at: string;
+    replied_at: string | null;
+  },
+  messages: Array<{ sender_role: string; body: string; created_at: string }> | undefined,
+): InquiryTimelineMessage[] {
+  if (messages?.length) {
+    const mapped = messages.map((m) => ({
+      role:
+        m.sender_role === "customer" || m.sender_role === "assistant"
+          ? m.sender_role
+          : "coach",
+      text: m.body,
+      createdAt: m.created_at,
+    })) as InquiryTimelineMessage[];
+    // Rows written by the older hybrid code have replies but no customer row.
+    if (!mapped.some((m) => m.role === "customer")) {
+      mapped.unshift({
+        role: "customer",
+        text: inquiry.message,
+        createdAt: inquiry.created_at,
+      });
+    }
+    return mapped;
+  }
+
+  // Pre-migration fallback: synthesise the thread from the snapshot columns.
+  const timeline: InquiryTimelineMessage[] = [
+    { role: "customer", text: inquiry.message, createdAt: inquiry.created_at },
+  ];
+  if (inquiry.reply) {
+    timeline.push({
+      role: inquiry.source === "ai" ? "assistant" : "coach",
+      text: inquiry.reply,
+      createdAt: inquiry.replied_at,
+    });
+  }
+  return timeline;
+}
 
 /** Service-role client used only to write the inquiry row (customer RLS). */
 function getAdminClient(): Client | null {
@@ -58,8 +116,13 @@ async function loadFacts(supabase: Client, classId: string, customerId: string) 
 
   if (!cls || cls.status !== "active") return null;
 
-  const [{ data: trainer }, { data: facility }, { data: sessions }, { data: enrollment }] =
-    await Promise.all([
+  const [
+    { data: trainer },
+    { data: facility },
+    { data: sessions },
+    { data: enrollment },
+    { count: enrolledCount },
+  ] = await Promise.all([
     supabase
       .schema("public")
       .from("trainers")
@@ -91,6 +154,12 @@ async function loadFacts(supabase: Client, classId: string, customerId: string) 
       .eq("customer_id", customerId)
       .eq("status", "active")
       .maybeSingle(),
+    supabase
+      .schema("public")
+      .from("class_enrollments")
+      .select("id", { count: "exact", head: true })
+      .eq("class_id", cls.id)
+      .eq("status", "active"),
     ]);
 
   const { data: trainerProfile } = trainer
@@ -103,36 +172,47 @@ async function loadFacts(supabase: Client, classId: string, customerId: string) 
     : { data: null };
 
   // Venue is only revealed to customers already enrolled in this class.
-  // For them it comes from the session's facility booking (the current model);
-  // the legacy class.facility_id is only a fallback.
+  // For them it comes from each session's facility booking (the current
+  // model — later batches may use a different venue); the legacy
+  // class.facility_id is only a fallback for the headline venue.
   const enrolled = Boolean(enrollment);
   let venueName = facility?.name ?? null;
   let venueLocation = facility?.location ?? null;
+  const venueBySession = new Map<string, string>();
   if (enrolled && sessions?.length) {
-    const { data: sessionBooking } = await supabase
+    const { data: sessionBookings } = await supabase
       .schema("public")
       .from("facility_bookings")
-      .select("facility_id")
+      .select("session_id, facility_id")
       .in(
         "session_id",
         sessions.map((session) => session.id),
       )
-      .order("start_time", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    if (sessionBooking?.facility_id) {
-      const { data: bookedFacility } = await supabase
+      .order("start_time", { ascending: true });
+    const facilityIds = [...new Set((sessionBookings ?? []).map((b) => b.facility_id))];
+    if (facilityIds.length) {
+      const { data: bookedFacilities } = await supabase
         .schema("public")
         .from("facilities")
-        .select("name, location")
-        .eq("id", sessionBooking.facility_id)
-        .maybeSingle();
-      if (bookedFacility) {
-        venueName = bookedFacility.name;
-        venueLocation = bookedFacility.location;
+        .select("id, name, location")
+        .in("id", facilityIds);
+      const byId = new Map(bookedFacilities?.map((f) => [f.id, f]) ?? []);
+      for (const booking of sessionBookings ?? []) {
+        if (!booking.session_id) continue;
+        const fac = byId.get(booking.facility_id);
+        if (!fac) continue;
+        if (!venueBySession.has(booking.session_id)) {
+          venueBySession.set(booking.session_id, fac.name);
+        }
+        if (!venueName) {
+          venueName = fac.name;
+          venueLocation = fac.location;
+        }
       }
     }
   }
+
+  const seatsLeft = Math.max(cls.capacity - (enrolledCount ?? 0), 0);
 
   const perSession =
     cls.sessions_per_month > 0 ? (cls.fee / cls.sessions_per_month).toFixed(2) : null;
@@ -142,7 +222,7 @@ async function loadFacts(supabase: Client, classId: string, customerId: string) 
     `Sport: ${cls.sport_type}`,
     `Level: ${cls.difficulty_level}`,
     `Description: ${cls.description ?? "Not provided"}`,
-    `Capacity: ${cls.capacity} students`,
+    `Capacity: ${cls.capacity} students (${seatsLeft} seats left)`,
     `Price: RM ${cls.fee.toFixed(2)} per month`,
     cls.sessions_per_month
       ? `Sessions: ${cls.sessions_per_month} per month${
@@ -160,7 +240,12 @@ async function loadFacts(supabase: Client, classId: string, customerId: string) 
     trainer?.bio ? `About the coach: ${trainer.bio}` : null,
     sessions?.length
       ? `Upcoming sessions: ${sessions
-          .map((session) => `${when(session.start_time)} – ${when(session.end_time)}`)
+          .map(
+            (session) =>
+              `${when(session.start_time)} – ${when(session.end_time)}${
+                enrolled ? ` @ ${venueBySession.get(session.id) ?? "Venue to be confirmed"}` : ""
+              }`,
+          )
           .join("; ")}`
       : "Upcoming sessions: none scheduled yet",
     cls.faq_notes
@@ -178,10 +263,12 @@ export async function answerClassQuestion(input: {
   question: string;
 }): Promise<ClassAnswer> {
   const question = input.question.trim().slice(0, MAX_QUESTION);
-  if (question.length < 3) return { answer: null, escalated: false };
+  if (question.length < 3) {
+    return { answer: null, escalated: false, unavailable: false };
+  }
 
   const loaded = await loadFacts(input.supabase, input.classId, input.customerId);
-  if (!loaded) return { answer: null, escalated: false };
+  if (!loaded) return { answer: null, escalated: false, unavailable: false };
 
   const prompt = `You are the class assistant for Unity Sportsplex, a sports centre in Malaysia.
 Answer the customer's question using ONLY the FACTS below.
@@ -198,12 +285,18 @@ ${loaded.facts}
 QUESTION:
 ${question}`;
 
-  const answer = await askGemini(prompt);
+  const gemini = await askGemini(prompt);
+  // A model/network failure is not the coach's problem: tell the customer to
+  // retry instead of silently escalating into the trainer's inbox.
+  if (gemini.failed) {
+    return { answer: null, escalated: false, unavailable: true };
+  }
+  const answer = gemini.text;
   const writer = getAdminClient() ?? input.supabase;
   if (answer && !UNKNOWN.test(answer)) {
     // Persist the AI answer so the customer can revisit it in Inquiries.
     try {
-      await writer
+      const { data: saved } = await writer
         .schema("public")
         .from("class_inquiries")
         .insert({
@@ -212,12 +305,33 @@ ${question}`;
           trainer_id: loaded.cls.trainer_id,
           subject: question.slice(0, 80),
           message: question,
-          reply: answer,
           inquiry_status: "answered",
           source: "ai",
-        });
+          // The customer is looking at this answer right now in the drawer.
+          customer_read_at: new Date().toISOString(),
+        })
+        .select("id")
+        .maybeSingle();
+      if (saved) {
+        try {
+          await writer.schema("public").from("inquiry_messages").insert([
+            {
+              inquiry_id: saved.id,
+              sender_role: "customer",
+              sender_id: input.customerId,
+              body: question,
+            },
+            {
+              inquiry_id: saved.id,
+              sender_role: "assistant",
+              sender_id: null,
+              body: answer,
+            },
+          ]);
+        } catch {}
+      }
     } catch {}
-    return { answer, escalated: false };
+    return { answer, escalated: false, unavailable: false };
   }
 
   // Could not answer (or the model failed): hand it to the trainer's inbox.
@@ -233,9 +347,9 @@ ${question}`;
     .eq("inquiry_status", "open")
     .limit(1)
     .maybeSingle();
-  if (existing) return { answer: null, escalated: true };
+  if (existing) return { answer: null, escalated: true, unavailable: false };
 
-  const { error } = await writer
+  const { data: saved, error } = await writer
     .schema("public")
     .from("class_inquiries")
     .insert({
@@ -246,9 +360,22 @@ ${question}`;
       message: question,
       inquiry_status: "open",
       source: "coach",
-    });
+    })
+    .select("id")
+    .maybeSingle();
 
-  return { answer: null, escalated: !error };
+  if (saved) {
+    try {
+      await writer.schema("public").from("inquiry_messages").insert({
+        inquiry_id: saved.id,
+        sender_role: "customer",
+        sender_id: input.customerId,
+        body: question,
+      });
+    } catch {}
+  }
+
+  return { answer: null, escalated: !error, unavailable: false };
 }
 
 export type MyInquiry = {
@@ -258,9 +385,11 @@ export type MyInquiry = {
   message: string;
   reply: string | null;
   status: InquiryStatus;
-  source: "ai" | "trainer";
+  source: "ai" | "trainer" | "coach";
   createdAt: string;
   repliedAt: string | null;
+  customerReadAt: string | null;
+  messages: InquiryTimelineMessage[];
 };
 
 /** Every question this customer has asked, with the trainer's reply if any. */
@@ -271,18 +400,35 @@ export async function listMyInquiries(
   const { data: rows } = await supabase
     .schema("public")
     .from("class_inquiries")
-    .select("id, class_id, message, reply, source, inquiry_status, created_at, replied_at")
+    .select("id, class_id, message, reply, source, inquiry_status, created_at, replied_at, customer_read_at")
     .eq("customer_id", customerId)
     .order("created_at", { ascending: false });
 
   if (!rows?.length) return [];
 
-  const { data: classes } = await supabase
-    .schema("public")
-    .from("sports_classes")
-    .select("id, title")
-    .in("id", [...new Set(rows.map((row) => row.class_id))]);
+  const [{ data: classes }, { data: allMessages }] = await Promise.all([
+    supabase
+      .schema("public")
+      .from("sports_classes")
+      .select("id, title")
+      .in("id", [...new Set(rows.map((row) => row.class_id))]),
+    supabase
+      .schema("public")
+      .from("inquiry_messages")
+      .select("inquiry_id, sender_role, body, created_at")
+      .in(
+        "inquiry_id",
+        rows.map((row) => row.id),
+      )
+      .order("created_at", { ascending: true }),
+  ]);
   const titles = new Map(classes?.map((cls) => [cls.id, cls.title]) ?? []);
+  const messagesByInquiry = new Map<string, NonNullable<typeof allMessages>>();
+  for (const m of allMessages ?? []) {
+    const list = messagesByInquiry.get(m.inquiry_id) ?? [];
+    list.push(m);
+    messagesByInquiry.set(m.inquiry_id, list);
+  }
 
   return rows.map((row) => ({
     id: row.id,
@@ -294,5 +440,7 @@ export async function listMyInquiries(
     source: row.source,
     createdAt: row.created_at,
     repliedAt: row.replied_at,
+    customerReadAt: row.customer_read_at,
+    messages: buildInquiryTimeline(row, messagesByInquiry.get(row.id)),
   }));
 }

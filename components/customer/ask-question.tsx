@@ -5,6 +5,7 @@ import { Loader2, Send, Sparkles, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form-fields";
+import { markClassInquiriesReadAction } from "@/lib/customer-actions";
 
 type Message = {
   id: string;
@@ -13,7 +14,7 @@ type Message = {
 };
 
 const ESCALATED =
-  "I can't answer that from the class details, so I've sent it to the coach. You'll get a notification when they reply — check Inquiries in the menu.";
+  "I can't answer that from the class details, so I've sent it to the coach. Check Inquiries in the menu for their reply.";
 
 /**
  * Side chat drawer for the class inquiry assistant.
@@ -40,20 +41,48 @@ export function AskQuestion({ classId }: { classId: string }) {
     if (!open) return;
     fetch(`/api/class-inquiry?classId=${encodeURIComponent(classId)}`)
       .then((res) => res.json().catch(() => []))
-      .then((rows: Array<{ message: string; reply: string | null; source: string }> | null) => {
-        const msgs: Message[] = [];
-        (rows ?? []).forEach((row) => {
-          msgs.push({ id: crypto.randomUUID(), role: "user", text: row.message });
-          if (row.reply) {
-            msgs.push({
-              id: crypto.randomUUID(),
-              role: row.source === "ai" ? "assistant" : "coach",
-              text: row.reply,
-            });
-          }
+      .then(
+        (
+          rows: Array<{
+            message: string;
+            reply: string | null;
+            source: string;
+            messages?: Array<{ role: string; text: string }>;
+          }> | null,
+        ) => {
+          const msgs: Message[] = [];
+          (rows ?? []).forEach((row) => {
+            msgs.push({ id: crypto.randomUUID(), role: "user", text: row.message });
+            const replies = row.messages?.filter((m) => m.role !== "customer");
+            if (replies?.length) {
+              replies.forEach((m) => {
+                msgs.push({
+                  id: crypto.randomUUID(),
+                  role: m.role === "assistant" ? "assistant" : "coach",
+                  text: m.text,
+                });
+              });
+            } else if (row.reply) {
+              msgs.push({
+                id: crypto.randomUUID(),
+                role: row.source === "ai" ? "assistant" : "coach",
+                text: row.reply,
+              });
+            }
+          });
+        // Merge instead of replacing, so a question sent while this fetch was
+        // in flight is not wiped out when the history response lands.
+        setMessages((prev) => {
+          const extra = prev.filter(
+            (m) => !msgs.some((f) => f.role === m.role && f.text === m.text),
+          );
+          return [...msgs, ...extra];
         });
-        setMessages(msgs);
         scrollToBottom();
+        // Opening the conversation counts as reading its replies.
+        void markClassInquiriesReadAction(classId).then(() => {
+          window.dispatchEvent(new Event("inquiry-badge-refresh"));
+        });
       });
   }, [classId, open]);
 
@@ -95,6 +124,7 @@ export function AskQuestion({ classId }: { classId: string }) {
       const data = (await response.json().catch(() => ({}))) as {
         answer?: string | null;
         escalated?: boolean;
+        unavailable?: boolean;
         error?: string;
       };
 
@@ -111,6 +141,15 @@ export function AskQuestion({ classId }: { classId: string }) {
         setMessages((prev) => [
           ...prev,
           { id: crypto.randomUUID(), role: "assistant", text: answerText },
+        ]);
+      } else if (data.unavailable) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: crypto.randomUUID(),
+            role: "system",
+            text: "The assistant is unavailable right now. Please try again later.",
+          },
         ]);
       } else if (data.escalated) {
         setMessages((prev) => [

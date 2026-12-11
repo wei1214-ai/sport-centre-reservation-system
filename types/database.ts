@@ -298,14 +298,32 @@ export interface Database {
           message: string;
           reply: string | null;
           inquiry_status: InquiryStatus;
-          source: "ai" | "trainer";
+          source: "ai" | "trainer" | "coach";
           created_at: string;
           replied_at: string | null;
-          /** Set when the trainer has opened the inbox; drives the red badge. */
+          /** Set when the trainer has opened this conversation; drives the red badge. */
           read_at: string | null;
+          /** Set when the customer has seen the reply (drawer or inquiries page). */
+          customer_read_at: string | null;
         };
         Insert: Partial<Omit<Database["public"]["Tables"]["class_inquiries"]["Row"], "id" | "created_at" | "replied_at">>;
         Update: Partial<Database["public"]["Tables"]["class_inquiries"]["Insert"]>;
+      };
+      inquiry_messages: {
+        Row: {
+          id: string;
+          inquiry_id: string;
+          sender_role: "customer" | "assistant" | "coach";
+          sender_id: string | null;
+          body: string;
+          created_at: string;
+        };
+        Insert: Partial<Omit<Database["public"]["Tables"]["inquiry_messages"]["Row"], "id" | "created_at">> & {
+          inquiry_id: string;
+          sender_role: "customer" | "assistant" | "coach";
+          body: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["inquiry_messages"]["Insert"]>;
       };
       training_plans: {
         Row: {
@@ -374,5 +392,6 @@ export type ClassEnrollment = Database["public"]["Tables"]["class_enrollments"][
 export type Payment = Database["public"]["Tables"]["payments"]["Row"];
 export type Attendance = Database["public"]["Tables"]["attendance"]["Row"];
 export type ClassInquiry = Database["public"]["Tables"]["class_inquiries"]["Row"];
+export type InquiryMessage = Database["public"]["Tables"]["inquiry_messages"]["Row"];
 export type TrainingPlan = Database["public"]["Tables"]["training_plans"]["Row"];
 export type Notification = Database["public"]["Tables"]["notifications"]["Row"];

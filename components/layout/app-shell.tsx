@@ -43,6 +43,8 @@ export type CurrentUser = {
   subtitle?: string;
   /** Trainer record id, used for the inquiries badge. */
   trainerId?: string;
+  /** Customer profile id, used for the inquiries badge. */
+  userId?: string;
 };
 
 const NAV: Record<UserRole, NavItem[]> = {
@@ -53,7 +55,7 @@ const NAV: Record<UserRole, NavItem[]> = {
     { href: "/facilities", label: "Facility Booking", icon: Building2 },
     { href: "/customer/classes", label: "Classes", icon: Dumbbell },
     { href: "/customer/timetable", label: "Timetable", icon: CalendarRange },
-    { href: "/customer/inquiries", label: "Inquiries", icon: MessageSquareText },
+    { href: "/customer/inquiries", label: "Inquiries", icon: MessageSquareText, badge: true },
   ],
   trainer: [
     { href: "/trainer", label: "Home", icon: LayoutDashboard, exact: true },
@@ -124,7 +126,9 @@ export function AppShell({
             )}
           >
             {item.label}
-            {item.badge && user.trainerId ? <InquiryBadge trainerId={user.trainerId} /> : null}
+            {item.badge && (user.trainerId || user.userId) ? (
+              <InquiryBadge trainerId={user.trainerId} customerId={user.userId} />
+            ) : null}
           </Link>
         );
       })}
@@ -149,7 +153,9 @@ export function AppShell({
           >
             <item.icon className="size-4" />
             {item.label}
-            {item.badge && user.trainerId ? <InquiryBadge trainerId={user.trainerId} /> : null}
+            {item.badge && (user.trainerId || user.userId) ? (
+              <InquiryBadge trainerId={user.trainerId} customerId={user.userId} />
+            ) : null}
           </Link>
         );
       })}
