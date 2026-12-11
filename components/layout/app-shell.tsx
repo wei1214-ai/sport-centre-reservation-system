@@ -7,6 +7,7 @@ import {
   BookMarked,
   Building2,
   CalendarCheck,
+  CalendarDays,
   CalendarRange,
   Dumbbell,
   ChevronDown,
@@ -62,6 +63,7 @@ const NAV: Record<UserRole, NavItem[]> = {
     { href: "/facilities", label: "Facilities", icon: Building2 },
     { href: "/trainer/my-classes", label: "My classes", icon: BookMarked },
     { href: "/trainer/class-sessions", label: "Sessions", icon: CalendarRange },
+    { href: "/trainer/timetable", label: "Timetable", icon: CalendarDays },
     { href: "/trainer/inquiries", label: "Inquiries", icon: MessageSquareText, badge: true },
   ],
   admin: [
