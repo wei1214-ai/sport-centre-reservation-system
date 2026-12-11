@@ -11,8 +11,8 @@ export function InquiriesList({ inquiries }: { inquiries: InquiryCardData[] }) {
   return (
     <Tabs defaultValue="open">
       <TabsList>
-        <TabsTrigger value="open">Open ({open.length})</TabsTrigger>
-        <TabsTrigger value="answered">Answered ({answered.length})</TabsTrigger>
+        <TabsTrigger value="open">Needs reply ({open.length})</TabsTrigger>
+        <TabsTrigger value="answered">Replied ({answered.length})</TabsTrigger>
       </TabsList>
 
       <TabsContent value="open" className="grid gap-2.5">
@@ -21,7 +21,7 @@ export function InquiriesList({ inquiries }: { inquiries: InquiryCardData[] }) {
         ) : (
           <EmptyState
             className="border-dashed"
-            title="No open inquiries"
+            title="No questions waiting for a reply"
             description="New pre-enrollment questions from customers appear here."
           />
         )}
@@ -30,7 +30,7 @@ export function InquiriesList({ inquiries }: { inquiries: InquiryCardData[] }) {
         {answered.length ? (
           answered.map((inquiry) => <InquiryCard key={inquiry.id} inquiry={inquiry} />)
         ) : (
-          <EmptyState className="border-dashed" title="Nothing answered yet" />
+          <EmptyState className="border-dashed" title="No replies yet" />
         )}
       </TabsContent>
     </Tabs>

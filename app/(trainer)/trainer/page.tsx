@@ -74,7 +74,7 @@ export default async function TrainerHomePage() {
         <StatBlock label="Active classes" value={activeClasses.length} hint={`of ${classes.length} total`} tone="brand" />
         <StatBlock label="Upcoming sessions" value={upcomingSessions.length} hint="scheduled" tone="brandSoft" />
         <StatBlock label="Enrolled students" value={totalStudents} hint="active enrollments" />
-        <StatBlock label="Open inquiries" value={openInquiries.length} hint="awaiting reply" tone={openInquiries.length ? "energy" : "neutral"} />
+        <StatBlock label="Needs reply" value={openInquiries.length} hint="waiting for you" tone={openInquiries.length ? "energy" : "neutral"} />
       </div>
 
       <section className="grid gap-3">
