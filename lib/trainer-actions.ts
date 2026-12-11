@@ -11,13 +11,11 @@ import {
   inquiryStatusSchema,
   replySchema,
   sessionBatchSchema,
-  sessionSchema,
-  sessionWindow,
   trainerProfileSchema,
   zodFieldErrors,
 } from "@/lib/validators";
 import { SCHEDULE_BATCH_SIZE } from "@/lib/constants";
-import { combineLocalDateTime } from "@/lib/format";
+import { combineLocalDateTime, perSessionPrice } from "@/lib/format";
 import { shortCalendarDate } from "@/lib/schedule";
 import {
   MAX_TRAINER_CERTIFICATES,
@@ -43,6 +41,9 @@ function revalidateTrainerViews() {
 /** Human-friendly database error text. */
 function friendlyDb(error: { message: string; code?: string }, entity: string) {
   const msg = error?.message ?? "";
+  if (error?.code === "23P01" || msg.includes("exclusion") || msg.includes("conflicting")) {
+    return "That facility is already booked for that time.";
+  }
   if (msg.includes("duplicate key value")) {
     return `${entity} already exists.`;
   }
@@ -65,12 +66,6 @@ async function notifyCustomer(
     message: payload.message,
     notification_type: payload.type,
   });
-}
-
-/** Per-session price = monthly fee / sessions per month (0-safe). */
-function perSessionPrice(monthlyFee: number, sessionsPerMonth: number): number {
-  if (!sessionsPerMonth || sessionsPerMonth <= 0) return 0;
-  return monthlyFee / sessionsPerMonth;
 }
 
 /** Cents-safe rounding for money amounts. */
@@ -292,13 +287,29 @@ export async function cancelClassAction(classId: string): Promise<ActionResult> 
   if (!cls) return failure("Class not found in your classes.");
   if (cls.status === "cancelled") return failure("This class is already cancelled.");
 
+  // Claim the cancellation first (conditional update): only the winning
+  // request may issue refunds, and new enrollments/sessions stop immediately.
+  const nowIso = new Date().toISOString();
+  const { data: claimed, error: claimError } = await supabase
+    .schema("public")
+    .from("sports_classes")
+    .update({ status: "cancelled" })
+    .eq("id", classId)
+    .eq("trainer_id", ctx.trainer.id)
+    .eq("status", "active")
+    .select("id")
+    .maybeSingle();
+  if (claimError) return failure(friendlyDb(claimError, "Class"));
+  if (!claimed) return failure("This class is already cancelled.");
+
   const [{ data: sessions }, { data: enrollments }] = await Promise.all([
     supabase
       .schema("public")
       .from("class_sessions")
       .select("id")
       .eq("class_id", classId)
-      .eq("session_status", "scheduled"),
+      .eq("session_status", "scheduled")
+      .gte("start_time", nowIso),
     supabase
       .schema("public")
       .from("class_enrollments")
@@ -337,7 +348,8 @@ export async function cancelClassAction(classId: string): Promise<ActionResult> 
       .from("class_sessions")
       .update({ session_status: "cancelled" })
       .eq("class_id", classId)
-      .eq("session_status", "scheduled");
+      .eq("session_status", "scheduled")
+      .gte("start_time", nowIso);
     if (sessionError) return failure(friendlyDb(sessionError, "Sessions"));
   }
 
@@ -346,7 +358,8 @@ export async function cancelClassAction(classId: string): Promise<ActionResult> 
     .from("facility_bookings")
     .update({ status: "cancelled" })
     .eq("class_id", classId)
-    .eq("status", "confirmed");
+    .eq("status", "confirmed")
+    .gte("start_time", nowIso);
   if (bookingError) return failure(friendlyDb(bookingError, "Facility bookings"));
 
   if (activeEnrollments.length) {
@@ -358,14 +371,6 @@ export async function cancelClassAction(classId: string): Promise<ActionResult> 
       .eq("status", "active");
     if (enrollmentError) return failure(friendlyDb(enrollmentError, "Enrollments"));
   }
-
-  const { error } = await supabase
-    .schema("public")
-    .from("sports_classes")
-    .update({ status: "cancelled" })
-    .eq("id", classId)
-    .eq("trainer_id", ctx.trainer.id);
-  if (error) return failure(friendlyDb(error, "Class"));
 
   revalidateTrainerViews();
   revalidatePath(`/trainer/my-classes/${classId}`);
@@ -562,34 +567,6 @@ async function scheduleSingleSession(
   });
 }
 
-export async function createSessionAction(
-  input: z.input<typeof sessionSchema>,
-): Promise<ActionResult> {
-  const ctx = await requireTrainerRecord();
-  const parsed = sessionSchema.safeParse(input);
-  if (!parsed.success) {
-    return failure("Check the form fields.", zodFieldErrors(parsed.error));
-  }
-  const win = sessionWindow(parsed.data);
-
-  const start = new Date(win.startISO);
-  if (Number.isNaN(start.getTime())) return failure("Invalid date or time.");
-  if (start.getTime() < Date.now()) {
-    return failure("The session start time must be in the future.");
-  }
-
-  const insertError = await scheduleSingleSession(ctx, {
-    classId: parsed.data.classId,
-    facilityId: parsed.data.facilityId,
-    startISO: win.startISO,
-    endISO: win.endISO,
-  });
-  if (insertError) return insertError;
-
-  revalidateTrainerViews();
-  return success("Session scheduled and facility booked");
-}
-
 /**
  * Creates a batch of sessions from an explicit list of dates (the client turns a
  * weekly pattern or hand-picked dates into exactly 4 occurrences). A date that is
@@ -689,7 +666,7 @@ export async function cancelSessionAction(sessionId: string): Promise<ActionResu
   const { data: session } = await ctx.supabase
     .schema("public")
     .from("class_sessions")
-    .select("id, class_id, session_status")
+    .select("id, class_id, session_status, start_time")
     .eq("id", sessionId)
     .maybeSingle();
   if (!session) return failure("Session not found.");
@@ -703,57 +680,71 @@ export async function cancelSessionAction(sessionId: string): Promise<ActionResu
     .maybeSingle();
   if (!cls) return failure("Session not found in your classes.");
 
-  if (session.session_status !== "scheduled") {
-    return failure("Only scheduled sessions can be cancelled.");
-  }
-
-  // Refund each active enrollee their per-session share before cancelling.
-  const sessionPrice = roundMoney(perSessionPrice(cls.fee, cls.sessions_per_month));
-  const { data: enrollments } = await ctx.supabase
-    .schema("public")
-    .from("class_enrollments")
-    .select("id, customer_id")
-    .eq("class_id", session.class_id)
-    .eq("status", "active");
-
-  let refunded = 0;
-  for (const enrollment of enrollments ?? []) {
-    const { error: refundError } = await ctx.supabase
-      .schema("public")
-      .from("payments")
-      .insert({
-        customer_id: enrollment.customer_id,
-        enrollment_id: enrollment.id,
-        amount: sessionPrice,
-        payment_method: "Refund (session cancelled)",
-        payment_status: "refunded",
-      });
-    if (refundError) return failure(friendlyDb(refundError, "Refund"));
-    refunded += 1;
-  }
-
-  const { error } = await ctx.supabase
+  // Claim the cancellation first with a conditional update: only the request
+  // that flips scheduled -> cancelled may issue refunds, so double-clicks or
+  // retries can never refund twice.
+  const { data: claimed, error: claimError } = await ctx.supabase
     .schema("public")
     .from("class_sessions")
     .update({ session_status: "cancelled" })
-    .eq("id", sessionId);
+    .eq("id", sessionId)
+    .eq("session_status", "scheduled")
+    .select("id")
+    .maybeSingle();
+  if (claimError) return failure(friendlyDb(claimError, "Session"));
 
-  if (error) return failure(friendlyDb(error, "Session"));
+  if (!claimed) {
+    // Already cancelled (possibly by an earlier partial attempt): make sure
+    // its facility booking is cancelled too, but never refund again.
+    await ctx.supabase
+      .schema("public")
+      .from("facility_bookings")
+      .update({ status: "cancelled" })
+      .eq("session_id", sessionId)
+      .eq("status", "confirmed");
+    return failure("Only scheduled sessions can be cancelled.");
+  }
+
+  // Refund each active enrollee their per-session share — future sessions only;
+  // a session that already ran earns no refund.
+  const sessionPrice = roundMoney(perSessionPrice(cls.fee, cls.sessions_per_month));
+  let refunded = 0;
+  if (new Date(session.start_time).getTime() > Date.now()) {
+    const { data: enrollments } = await ctx.supabase
+      .schema("public")
+      .from("class_enrollments")
+      .select("id, customer_id")
+      .eq("class_id", session.class_id)
+      .eq("status", "active");
+
+    for (const enrollment of enrollments ?? []) {
+      const { error: refundError } = await ctx.supabase
+        .schema("public")
+        .from("payments")
+        .insert({
+          customer_id: enrollment.customer_id,
+          enrollment_id: enrollment.id,
+          amount: sessionPrice,
+          payment_method: "Refund (session cancelled)",
+          payment_status: "refunded",
+        });
+      if (refundError) return failure(friendlyDb(refundError, "Refund"));
+      refunded += 1;
+    }
+  }
+
   // Cancelling a session also cancels its facility booking.
   const { error: bookingCancelError } = await ctx.supabase
     .schema("public")
     .from("facility_bookings")
     .update({ status: "cancelled" })
-    .eq("session_id", sessionId);
+    .eq("session_id", sessionId)
+    .eq("status", "confirmed");
   if (bookingCancelError) return failure(friendlyDb(bookingCancelError, "Facility booking cancellation"));
   revalidateTrainerViews();
   return success(
     `Session cancelled${refunded ? ` — RM ${sessionPrice.toFixed(2)} refunded to ${refunded} student(s)` : ""}.`,
   );
-}
-
-export async function reopenSessionAction(_sessionId: string): Promise<ActionResult> {
-  return failure("Cancelled sessions cannot be re-activated. Schedule a new batch instead.");
 }
 
 /* ------------------------------- Inquiries -------------------------------- */
@@ -862,7 +853,22 @@ export async function setInquiryStatusAction(
       .eq("id", parsed.data.inquiryId)
       .eq("trainer_id", ctx.trainer.id)
       .maybeSingle();
-    if (!existing?.reply) {
+    if (!existing) return failure("Inquiry not found.");
+
+    // Replies now live in inquiry_messages; the snapshot column is legacy.
+    let hasReply = !!existing.reply;
+    if (!hasReply) {
+      const { data: message } = await ctx.supabase
+        .schema("public")
+        .from("inquiry_messages")
+        .select("id")
+        .eq("inquiry_id", parsed.data.inquiryId)
+        .in("sender_role", ["assistant", "coach"])
+        .limit(1)
+        .maybeSingle();
+      hasReply = !!message;
+    }
+    if (!hasReply) {
       return failure("Cannot mark as answered without a reply.");
     }
   }

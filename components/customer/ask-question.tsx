@@ -36,54 +36,69 @@ export function AskQuestion({ classId }: { classId: string }) {
     if (el) el.scrollTop = el.scrollHeight;
   };
 
-  // Load history when the drawer opens.
+  // Load history when the drawer opens, and reload it when the window
+  // regains focus (the coach may have replied in the meantime).
   React.useEffect(() => {
     if (!open) return;
-    fetch(`/api/class-inquiry?classId=${encodeURIComponent(classId)}`)
-      .then((res) => res.json().catch(() => []))
-      .then(
-        (
-          rows: Array<{
-            message: string;
-            reply: string | null;
-            source: string;
-            messages?: Array<{ role: string; text: string }>;
-          }> | null,
-        ) => {
-          const msgs: Message[] = [];
-          (rows ?? []).forEach((row) => {
-            msgs.push({ id: crypto.randomUUID(), role: "user", text: row.message });
-            const replies = row.messages?.filter((m) => m.role !== "customer");
-            if (replies?.length) {
-              replies.forEach((m) => {
-                msgs.push({
-                  id: crypto.randomUUID(),
-                  role: m.role === "assistant" ? "assistant" : "coach",
-                  text: m.text,
-                });
-              });
-            } else if (row.reply) {
-              msgs.push({
-                id: crypto.randomUUID(),
-                role: row.source === "ai" ? "assistant" : "coach",
-                text: row.reply,
-              });
-            }
+
+    let cancelled = false;
+
+    async function loadHistory() {
+      let rows: Array<{
+        message: string;
+        reply: string | null;
+        source: string;
+        messages?: Array<{ role: string; text: string }>;
+      }> | null = null;
+      try {
+        const res = await fetch(`/api/class-inquiry?classId=${encodeURIComponent(classId)}`);
+        rows = await res.json().catch(() => null);
+      } catch {
+        return;
+      }
+      if (cancelled) return;
+
+      const msgs: Message[] = [];
+      (rows ?? []).forEach((row) => {
+        msgs.push({ id: crypto.randomUUID(), role: "user", text: row.message });
+        const replies = row.messages?.filter((m) => m.role !== "customer");
+        if (replies?.length) {
+          replies.forEach((m) => {
+            msgs.push({
+              id: crypto.randomUUID(),
+              role: m.role === "assistant" ? "assistant" : "coach",
+              text: m.text,
+            });
           });
-        // Merge instead of replacing, so a question sent while this fetch was
-        // in flight is not wiped out when the history response lands.
-        setMessages((prev) => {
-          const extra = prev.filter(
-            (m) => !msgs.some((f) => f.role === m.role && f.text === m.text),
-          );
-          return [...msgs, ...extra];
-        });
-        scrollToBottom();
-        // Opening the conversation counts as reading its replies.
-        void markClassInquiriesReadAction(classId).then(() => {
-          window.dispatchEvent(new Event("inquiry-badge-refresh"));
-        });
+        } else if (row.reply) {
+          msgs.push({
+            id: crypto.randomUUID(),
+            role: row.source === "ai" ? "assistant" : "coach",
+            text: row.reply,
+          });
+        }
       });
+      // Merge instead of replacing, so a question sent while this fetch was
+      // in flight is not wiped out when the history response lands.
+      setMessages((prev) => {
+        const extra = prev.filter(
+          (m) => !msgs.some((f) => f.role === m.role && f.text === m.text),
+        );
+        return [...msgs, ...extra];
+      });
+      scrollToBottom();
+      // Opening the conversation counts as reading its replies.
+      void markClassInquiriesReadAction(classId).then(() => {
+        window.dispatchEvent(new Event("inquiry-badge-refresh"));
+      });
+    }
+
+    void loadHistory();
+    window.addEventListener("focus", loadHistory);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", loadHistory);
+    };
   }, [classId, open]);
 
   React.useEffect(() => {

@@ -15,7 +15,6 @@ function refresh(classId?: string) {
   if (classId) revalidatePath(`/customer/classes/${classId}`);
   revalidatePath("/customer");
   revalidatePath("/customer/classes");
-  revalidatePath("/customer/classes");
   revalidatePath("/customer/timetable");
 }
 

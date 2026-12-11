@@ -17,30 +17,45 @@ import type { Database } from "@/types/database";
  * Returns false (soft-delete only) when no secret key is configured, e.g. in
  * a local `.env.local` without it — an administrator can clean up later.
  */
+function resolveAdmin(): {
+  client: SupabaseClient<Database>;
+  url: string;
+  key: string;
+} | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key =
+    process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+
+  const client = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  }) as unknown as SupabaseClient<Database>;
+  return { client, url, key };
+}
+
+/** Shared service-role client for server-only code (null when unconfigured). */
+export function getSupabaseAdminClient(): SupabaseClient<Database> | null {
+  return resolveAdmin()?.client ?? null;
+}
+
 export async function deleteAuthUserCompletely(
   authUserId: string | null | undefined,
 ): Promise<boolean> {
   if (!authUserId) return false;
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return false;
+  const admin = resolveAdmin();
+  if (!admin) return false;
 
   try {
-    const admin = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    }) as unknown as SupabaseClient<Database>;
-
-    await admin
+    await admin.client
       .schema("public")
       .from("user_profiles")
       .update({ auth_user_id: null })
       .eq("auth_user_id", authUserId);
 
-    const response = await fetch(`${url}/auth/v1/admin/users/${authUserId}`, {
+    const response = await fetch(`${admin.url}/auth/v1/admin/users/${authUserId}`, {
       method: "DELETE",
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      headers: { apikey: admin.key, Authorization: `Bearer ${admin.key}` },
     });
     return response.ok;
   } catch {

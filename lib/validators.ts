@@ -10,7 +10,6 @@ import {
   SPORT_TYPES,
   USER_ROLES,
 } from "@/lib/constants";
-import { combineLocalDateTime } from "@/lib/format";
 
 /**
  * Demo rows in this project use UUID-shaped identifiers whose version/variant
@@ -419,48 +418,6 @@ export const classSchema = z.object({
     .min(0, "Monthly fee must be zero or more")
     .max(99999, "Monthly fee is too large"),
 });
-
-export const sessionSchema = z
-  .object({
-    classId: idString("Select a class"),
-    /** Facility chosen at scheduling time; the session books this venue. */
-    facilityId: idString("Select a facility"),
-    date: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
-    startTime: z
-      .string()
-      .regex(/^\d{2}:\d{2}$/, "Pick a start time"),
-    endTime: z
-      .string()
-      .regex(/^\d{2}:\d{2}$/, "Pick an end time"),
-  })
-  .superRefine((val, ctx) => {
-    if (val.startTime >= val.endTime) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["endTime"],
-        message: "End time must be after start time",
-      });
-    }
-  });
-
-export interface SessionWindow {
-  classId: string;
-  facilityId: string;
-  startISO: string;
-  endISO: string;
-}
-
-/** Builds a UTC window from the local session form values. */
-export function sessionWindow(val: z.infer<typeof sessionSchema>): SessionWindow {
-  return {
-    classId: val.classId,
-    facilityId: val.facilityId,
-    startISO: combineLocalDateTime(val.date, val.startTime),
-    endISO: combineLocalDateTime(val.date, val.endTime),
-  };
-}
 
 /** Batch scheduling form: either a weekly pattern (weekdays + one time) or
  * hand-picked calendar dates. Every batch is exactly SCHEDULE_BATCH_SIZE
