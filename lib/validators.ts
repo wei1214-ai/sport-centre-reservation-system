@@ -25,7 +25,8 @@ const idString = (message?: string) => z.string().regex(ID_RE, message ?? "Inval
 export const passwordSchema = z
   .string()
   .min(8, "Use at least 8 characters")
-  .max(72, "Password is too long");
+  // bcrypt only uses the first 72 BYTES, so cap by byte length, not chars.
+  .refine((value) => new TextEncoder().encode(value).length <= 72, "Password is too long");
 
 export const roleSchema = z.enum(USER_ROLES);
 
@@ -40,8 +41,8 @@ const ADMIN_EMAIL_MESSAGE = `Administrator accounts must use a @${ADMIN_EMAIL_DO
 
 export const loginSchema = z
   .object({
-    email: z.string().trim().min(1, "Email is required").email("Enter a valid email"),
-    password: z.string().min(1, "Password is required"),
+    email: z.string().trim().min(1, "Email is required").max(254, "Email is too long").email("Enter a valid email"),
+    password: z.string().min(1, "Password is required").max(256, "Password is too long"),
     role: roleSchema,
   })
   .refine((data) => data.role !== "admin" || isAdminEmail(data.email), {
@@ -50,11 +51,11 @@ export const loginSchema = z
   });
 
 /**
- * Malaysian numbers in national (`0…`) or international (`+60…`/`60…`) form.
- * Mobile numbers are 10 digits (`01X` + 7) or 11 digits (`011`/`015` + 8).
- * Landlines are `03` + 8, `04`–`09` + 7, or `08X` + 6 digits.
+ * Malaysian MOBILE numbers only (national `0…` or international `+60…`/`60…`).
+ * `011`/`015` are 11 digits including the trunk 0; all other `01X` mobile
+ * prefixes are 10 digits. Landlines are deliberately not accepted.
  */
-function isValidMalaysianPhone(value: string) {
+export function isValidMalaysianPhone(value: string) {
   const compact = value.replace(/[\s()-]/g, "");
   if (!/^\+?\d+$/.test(compact)) return false;
 
@@ -69,14 +70,19 @@ function isValidMalaysianPhone(value: string) {
     return false;
   }
 
-  // Mobile: 011/015 use an 8-digit subscriber; other 01X codes use 7.
+  // Mobile only: 011/015 use an 8-digit subscriber; other 01X codes use 7.
   if (/^1[15]\d{8}$/.test(nsn)) return true;
-  if (/^1[02-46-9]\d{7}$/.test(nsn)) return true;
+  return /^1[02-46-9]\d{7}$/.test(nsn);
+}
 
-  // Landline: Klang Valley, other Peninsular codes, then East Malaysia.
-  if (/^3\d{8}$/.test(nsn)) return true;
-  if (/^8[2-9]\d{6}$/.test(nsn)) return true;
-  return /^[4-79]\d{7}$/.test(nsn);
+/** True for a real yyyy-MM-dd calendar date (rejects e.g. 2026-02-30, which JS Date would silently roll over). */
+export function isRealCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+  );
 }
 
 /** Real calendar date, not in the future and no more than 120 years old. */
@@ -101,14 +107,20 @@ function isValidDateOfBirth(value: string) {
   return date.getTime() >= oldest.getTime();
 }
 
+/** Person names: non-blank, 1-50 chars, must contain at least one letter. */
+function personName(message = "Enter your full name") {
+  return z
+    .string()
+    .trim()
+    .min(1, message)
+    .max(50, "Name is too long")
+    .refine((value) => /[\p{L}]/u.test(value), "Name must contain at least one letter");
+}
+
 export const registerSchema = z
   .object({
-    fullName: z
-      .string()
-      .trim()
-      .min(2, "Enter your full name")
-      .max(120, "Name is too long"),
-    email: z.string().trim().min(1, "Email is required").email("Enter a valid email"),
+    fullName: personName(),
+    email: z.string().trim().min(1, "Email is required").max(254, "Email is too long").email("Enter a valid email"),
     phone: z
       .string()
       .trim()
@@ -134,7 +146,7 @@ export const registerSchema = z
   });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().min(1, "Email is required").email("Enter a valid email"),
+  email: z.string().trim().min(1, "Email is required").max(254, "Email is too long").email("Enter a valid email"),
 });
 
 export const resetPasswordSchema = z
@@ -155,11 +167,7 @@ export const resetPasswordSchema = z
  * bookings and account notices; the Supabase sign-in email is separate.
  */
 export const customerProfileSchema = z.object({
-  fullName: z
-    .string()
-    .trim()
-    .min(2, "Enter your full name")
-    .max(120, "Name is too long"),
+  fullName: personName(),
   email: z
     .string()
     .trim()
@@ -191,11 +199,7 @@ export const customerProfileSchema = z.object({
  * smaller field set than the customer profile.
  */
 export const adminProfileSchema = z.object({
-  fullName: z
-    .string()
-    .trim()
-    .min(2, "Enter your full name")
-    .max(120, "Name is too long"),
+  fullName: personName(),
   email: z
     .string()
     .trim()
@@ -212,7 +216,7 @@ export const adminProfileSchema = z.object({
     ),
 });
 
-/** Optional measurement kept as a string so the form can show an empty field. */
+/** Optional measurement kept as a string so the form can show an empty field. Bounds are exclusive: greater than min, less than max. */
 function measurementSchema(min: number, max: number, label: string) {
   return z
     .string()
@@ -220,14 +224,14 @@ function measurementSchema(min: number, max: number, label: string) {
     .refine(
       (value) =>
         value === "" ||
-        (Number.isFinite(Number(value)) && Number(value) >= min && Number(value) <= max),
-      `${label} must be between ${min} and ${max}`,
+        (Number.isFinite(Number(value)) && Number(value) > min && Number(value) < max),
+      `${label} must be greater than ${min} and less than ${max}`,
     );
 }
 
 export const customerFitnessSchema = z.object({
-  heightCm: measurementSchema(50, 250, "Height (cm)"),
-  weightKg: measurementSchema(20, 300, "Weight (kg)"),
+  heightCm: measurementSchema(0, 300, "Height (cm)"),
+  weightKg: measurementSchema(0, 500, "Weight (kg)"),
   fitnessLevel: z.enum(FITNESS_LEVELS).or(z.literal("")),
   fitnessGoals: z
     .string()
@@ -244,7 +248,8 @@ export const customerFitnessSchema = z.object({
   emergencyContactName: z
     .string()
     .trim()
-    .max(120, "Contact name is too long")
+    .max(50, "Contact name is too long")
+    .refine((value) => value === "" || /[\p{L}]/u.test(value), "Contact name must contain at least one letter")
     .optional()
     .or(z.literal("")),
   emergencyContactPhone: z
@@ -261,7 +266,7 @@ export const customerFitnessSchema = z.object({
 
 export const changePasswordSchema = z
   .object({
-    currentPassword: z.string().min(1, "Enter your current password"),
+    currentPassword: z.string().min(1, "Enter your current password").max(256, "Password is too long"),
     password: passwordSchema,
     confirmPassword: z.string().min(1, "Confirm your new password"),
   })
@@ -323,13 +328,15 @@ export const facilitySchema = z
     name: z
       .string()
       .trim()
-      .min(2, "Enter the facility name")
-      .max(120, "Facility name is too long"),
+      .min(1, "Enter the facility name")
+      .max(50, "Facility name is too long")
+      .refine((value) => /[\p{L}]/u.test(value), "Facility name must contain at least one letter"),
     facilityType: z
       .string()
       .trim()
-      .min(2, "Select or enter a facility type")
-      .max(80, "Facility type is too long"),
+      .min(1, "Select or enter a facility type")
+      .max(80, "Facility type is too long")
+      .refine((value) => /[\p{L}]/u.test(value), "Facility type must contain at least one letter"),
     description: z
       .string()
       .trim()
@@ -348,13 +355,12 @@ export const facilitySchema = z
       .min(1, "Capacity must be at least 1")
       .max(5000, "Capacity is too large"),
     hourlyRate: z.preprocess(
-      // A blank input must not silently become 0: the field is required, and 0
-      // has to be typed explicitly.
+      // A blank input must not silently become 0: the field is required.
       (value) =>
         typeof value === "string" && value.trim() === "" ? undefined : value,
       z.coerce
         .number({ error: "Price per hour is required" })
-        .min(0, "Price per hour must be zero or more")
+        .positive("Price per hour must be greater than 0")
         .max(100000, "Price per hour is too large"),
     ),
     openingTime: facilityTimeSchema,
@@ -371,7 +377,9 @@ export const facilitySchema = z
       .or(z.literal("")),
   })
   .superRefine((value, ctx) => {
-    if (value.openingTime >= value.closingTime) {
+    // "00:00" closing means midnight (24:00), which the slot helpers support.
+    const effectiveClose = value.closingTime === "00:00" ? "24:00" : value.closingTime;
+    if (value.openingTime >= effectiveClose) {
       ctx.addIssue({
         code: "custom",
         path: ["closingTime"],
@@ -392,7 +400,7 @@ export function facilityTypeOptions(current?: string | null): string[] {
 /* ---------------- Trainer module schemas ---------------- */
 
 export const classSchema = z.object({
-  title: z.string().trim().min(3, "Title must be at least 3 characters").max(120, "Title is too long"),
+  title: z.string().trim().min(1, "Title is required").max(120, "Title is too long"),
   sportType: z.enum(SPORT_TYPES, "Select a sport"),
   description: z
     .string()
@@ -412,11 +420,14 @@ export const classSchema = z.object({
     .int("Capacity must be a whole number")
     .min(1, "Capacity must be at least 1")
     .max(20, "Capacity cannot exceed 20"),
-  /** Monthly class fee in RM (set by the trainer). */
-  fee: z.coerce
-    .number()
-    .min(0, "Monthly fee must be zero or more")
-    .max(99999, "Monthly fee is too large"),
+  /** Monthly class fee in RM (set by the trainer). Required, at most 100000. */
+  fee: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.coerce
+      .number({ error: "Monthly fee is required" })
+      .min(0, "Monthly fee cannot be negative")
+      .max(100000, "Monthly fee is too large"),
+  ),
 });
 
 /** Batch scheduling form: either a weekly pattern (weekdays + one time) or
@@ -430,16 +441,16 @@ export const sessionBatchFormSchema = z
     mode: z.enum(["weekly", "calendar"]),
     startTime: z
       .string()
-      .regex(/^\d{2}:\d{2}$/, "Pick a start time"),
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a start time"),
     endTime: z
       .string()
-      .regex(/^\d{2}:\d{2}$/, "Pick an end time"),
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick an end time"),
     /** Anchor date for the weekly pattern (`yyyy-MM-dd`). */
     startDate: z.string(),
     /** 0 = Sunday … 6 = Saturday. */
     weekdays: z.array(z.coerce.number().int().min(0).max(6)),
     /** Hand-picked dates for calendar mode (`yyyy-MM-dd`). */
-    dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date")),
+    dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date").refine(isRealCalendarDate, "Pick a valid date")),
   })
   .superRefine((val, ctx) => {
     if (val.startTime >= val.endTime) {
@@ -451,7 +462,7 @@ export const sessionBatchFormSchema = z
     }
 
     if (val.mode === "weekly") {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(val.startDate)) {
+      if (!isRealCalendarDate(val.startDate)) {
         ctx.addIssue({
           code: "custom",
           path: ["startDate"],
@@ -482,9 +493,9 @@ export const sessionBatchFormSchema = z
 /** One concrete session in a batch — the server only needs date + time. */
 export const sessionOccurrenceSchema = z
   .object({
-    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date"),
-    startTime: z.string().regex(/^\d{2}:\d{2}$/, "Pick a start time"),
-    endTime: z.string().regex(/^\d{2}:\d{2}$/, "Pick an end time"),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a valid date").refine(isRealCalendarDate, "Pick a valid date"),
+    startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a start time"),
+    endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick an end time"),
   })
   .superRefine((val, ctx) => {
     if (val.startTime >= val.endTime) {
@@ -527,26 +538,42 @@ export const inquiryStatusSchema = z.object({
 });
 
 export const trainerProfileSchema = z.object({
-  fullName: z.string().trim().min(2, "Name is required").max(120),
+  fullName: personName("Name is required"),
   phone: z
     .string()
     .trim()
-    .regex(/^[0-9+\-\s()]{6,20}$/, "Enter a valid phone number")
+    .max(20, "Phone number is too long")
+    .refine(
+      (value) => value === "" || isValidMalaysianPhone(value),
+      "Enter a valid Malaysian mobile number",
+    )
     .optional()
     .or(z.literal("")),
   specialization: z.string().trim().max(120).optional().or(z.literal("")),
   qualifications: z.string().trim().max(200).optional().or(z.literal("")),
-  experienceYears: z.coerce
-    .number()
-    .int("Whole years only")
-    .min(0, "Cannot be negative")
-    .max(60, "Experience is too large"),
+  experienceYears: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.coerce
+      .number({ error: "Experience is required" })
+      .int("Whole years only")
+      .min(0, "Cannot be negative")
+      .max(60, "Experience is too large"),
+  ),
   bio: z.string().trim().max(600).optional().or(z.literal("")),
-  contactEmail: z.string().trim().email("Enter a valid email").or(z.literal("")),
+  contactEmail: z
+    .string()
+    .trim()
+    .max(254, "Email is too long")
+    .email("Enter a valid email")
+    .or(z.literal("")),
   contactPhone: z
     .string()
     .trim()
-    .regex(/^[0-9+\-\s()]{6,20}$/, "Enter a valid phone number")
+    .max(20, "Phone number is too long")
+    .refine(
+      (value) => value === "" || isValidMalaysianPhone(value),
+      "Enter a valid Malaysian mobile number",
+    )
     .optional()
     .or(z.literal("")),
 });

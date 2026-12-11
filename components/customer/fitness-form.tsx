@@ -81,8 +81,8 @@ export function FitnessForm({ initial }: { initial: CustomerFitnessFormValues })
             id="heightCm"
             type="number"
             inputMode="decimal"
-            min={50}
-            max={250}
+            min={0}
+            max={300}
             step="0.1"
             placeholder="e.g. 172"
             data-error={!!form.formState.errors.heightCm}
@@ -95,8 +95,8 @@ export function FitnessForm({ initial }: { initial: CustomerFitnessFormValues })
             id="weightKg"
             type="number"
             inputMode="decimal"
-            min={20}
-            max={300}
+            min={0}
+            max={500}
             step="0.1"
             placeholder="e.g. 68"
             data-error={!!form.formState.errors.weightKg}

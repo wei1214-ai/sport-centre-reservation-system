@@ -116,7 +116,7 @@ export function AskQuestion({ classId }: { classId: string }) {
 
   async function onAsk() {
     const value = question.trim();
-    if (value.length < 3 || loading) return;
+    if (value.length < 1 || loading) return;
 
     const userMsg: Message = { id: crypto.randomUUID(), role: "user", text: value };
     setMessages((prev) => [...prev, userMsg]);
@@ -267,14 +267,14 @@ export function AskQuestion({ classId }: { classId: string }) {
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
                 placeholder="e.g. Do I need to bring my own racket?"
-                maxLength={300}
+                maxLength={99}
                 autoFocus
                 disabled={loading}
                 className="flex-1 text-[0.8rem]"
               />
               <Button
                 type="submit"
-                disabled={loading || question.trim().length < 3}
+                disabled={loading || question.trim().length < 1}
                 className="text-[0.8rem] px-3"
               >
                 {loading ? (

@@ -173,8 +173,8 @@ export function TrainingPlanGenerator({
             <Input
               type={ageLocked ? "text" : "number"}
               inputMode="numeric"
-              min={13}
-              max={100}
+              min={1}
+              max={120}
               placeholder="e.g. 24"
               readOnly={ageLocked}
               aria-readonly={ageLocked || undefined}
@@ -228,8 +228,8 @@ export function TrainingPlanGenerator({
             <Input
               type="number"
               inputMode="decimal"
-              min={100}
-              max={250}
+              min={0}
+              max={300}
               step="0.1"
               placeholder="e.g. 172"
               data-error={!!form.formState.errors.heightCm}
@@ -245,8 +245,8 @@ export function TrainingPlanGenerator({
             <Input
               type="number"
               inputMode="decimal"
-              min={30}
-              max={300}
+              min={0}
+              max={500}
               step="0.1"
               placeholder="e.g. 68"
               data-error={!!form.formState.errors.weightKg}

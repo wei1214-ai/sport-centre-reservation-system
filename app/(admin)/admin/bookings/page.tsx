@@ -67,7 +67,7 @@ export default async function AdminBookingsPage({
 
       <form className="surface grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
         <Field label="Search" className="lg:col-span-2">
-          <Input name="q" defaultValue={params.q ?? ""} placeholder="Customer, reference, phone" />
+          <Input name="q" defaultValue={params.q ?? ""} placeholder="Customer, reference, phone" maxLength={100} />
         </Field>
         <Field label="Facility">
           <NativeSelect name="facility" defaultValue={params.facility ?? ""}>

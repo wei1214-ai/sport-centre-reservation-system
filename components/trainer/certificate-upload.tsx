@@ -14,6 +14,8 @@ import {
 
 type Certificate = { name: string; url: string };
 
+const MAX_CERTIFICATE_BYTES = 10 * 1024 * 1024;
+
 /**
  * Certificate list + upload form for the trainer profile page.
  * Client component: file handling and the browser storage client cannot run
@@ -110,6 +112,10 @@ export function CertificateUpload({
           if (!file) return;
           if (!file.type.startsWith("image/") && file.type !== "application/pdf") {
             toast.error("Only images or PDF files are allowed.");
+            return;
+          }
+          if (file.size > MAX_CERTIFICATE_BYTES) {
+            toast.error("Choose a file under 10 MB.");
             return;
           }
           void uploadCertificate(file);

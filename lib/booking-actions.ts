@@ -19,13 +19,20 @@ import {
   windowMinutes,
 } from "@/lib/slots";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isRealCalendarDate } from "@/lib/validators";
+import { isValidMalaysianPhone } from "@/lib/validators";
 import type { Database } from "@/types/database";
 
 type Client = SupabaseClient<Database>;
 
+const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const slotShape = {
-  facilityId: z.string().min(1, "Select a facility"),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
+  facilityId: z.string().regex(ID_RE, "Select a facility"),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date")
+    .refine(isRealCalendarDate, "Pick a valid date"),
   // Minutes after midnight (e.g. 510 = 08:30); bookings run in 30-minute steps.
   startMin: z
     .number()
@@ -300,14 +307,17 @@ export async function rescheduleBookingAction(
 
 const walkInSchema = z.object({
   ...slotShape,
-  name: z.string().trim().min(2, "Enter the customer's name").max(120),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Enter the customer's name")
+    .max(50, "Name is too long")
+    .refine((v) => /[\p{L}]/u.test(v), "Name must contain at least one letter"),
   phone: z
     .string()
     .trim()
-    .refine((v) => {
-      const digits = v.replace(/\D/g, "");
-      return digits.length >= 9 && digits.length <= 13;
-    }, "Enter a valid phone number"),
+    .max(20, "Phone number is too long")
+    .refine(isValidMalaysianPhone, "Enter a valid Malaysian mobile number"),
   ic: z
     .string()
     .trim()
@@ -360,7 +370,7 @@ export async function adminCreateWalkInBookingAction(
   return success(`Walk-in booking created for ${name}`);
 }
 
-const adminUpdateSchema = z.object({ bookingId: z.string().min(1), ...slotShape });
+const adminUpdateSchema = z.object({ bookingId: z.string().regex(ID_RE, "Invalid booking"), ...slotShape });
 
 /** F5.15 - change the date, time slot and facility of a booking. */
 export async function adminUpdateBookingAction(

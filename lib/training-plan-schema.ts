@@ -34,21 +34,35 @@ function numberText(min: number, max: number, label: string, whole = false) {
     );
 }
 
+/** Positive measurement strictly below `maxExclusive` (height <300, weight <500). */
+function positiveUnder(label: string, maxExclusive: number) {
+  return z
+    .string()
+    .trim()
+    .min(1, `${label} is required`)
+    .refine(
+      (value) => Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) < maxExclusive,
+      `${label} must be greater than 0 and less than ${maxExclusive}`,
+    );
+}
+
 export const trainingPlanSchema = z
   .object({
-    age: numberText(13, 100, "Age", true),
+    age: numberText(1, 120, "Age", true),
     gender: z.enum(GENDERS).or(z.literal("")),
-    heightCm: numberText(100, 250, "Height (cm)"),
-    weightKg: numberText(30, 300, "Weight (kg)"),
+    heightCm: positiveUnder("Height (cm)", 300),
+    weightKg: positiveUnder("Weight (kg)", 500),
     fitnessLevel: z.enum(FITNESS_LEVELS).or(z.literal("")),
     fitnessGoal: z.enum(TRAINING_GOALS, "Choose a fitness goal"),
     timeframeWeeks: numberText(2, 52, "Target timeframe", true),
     preferredPeriods: z
       .array(z.enum(TRAINING_PERIODS), "Choose at least one preferred time of day")
-      .min(1, "Pick at least one preferred time of day"),
+      .min(1, "Pick at least one preferred time of day")
+      .max(3, "Pick at most 3 preferred times of day"),
     preferredDays: z
       .array(z.enum(WEEKDAY_VALUES), "Choose at least one preferred day")
-      .min(1, "Pick at least one preferred day"),
+      .min(1, "Pick at least one preferred day")
+      .max(7, "Pick at most 7 preferred days"),
     notes: z
       .string()
       .trim()
@@ -57,6 +71,20 @@ export const trainingPlanSchema = z
       .or(z.literal("")),
   })
   .superRefine((value, ctx) => {
+    if (new Set(value.preferredPeriods).size !== value.preferredPeriods.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["preferredPeriods"],
+        message: "Pick each time of day only once",
+      });
+    }
+    if (new Set(value.preferredDays).size !== value.preferredDays.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["preferredDays"],
+        message: "Pick each day only once",
+      });
+    }
     if (!value.gender) {
       ctx.addIssue({
         code: "custom",

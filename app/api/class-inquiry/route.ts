@@ -30,9 +30,12 @@ export async function POST(request: Request) {
   if (!classId) {
     return NextResponse.json({ error: "Missing class." }, { status: 400 });
   }
-  if (question.length < 3 || question.length > 300) {
+  if (question.length < 1) {
+    return NextResponse.json({ error: "Write a question." }, { status: 400 });
+  }
+  if (question.length >= 100) {
     return NextResponse.json(
-      { error: "Keep your question between 3 and 300 characters." },
+      { error: "Keep your question under 100 characters." },
       { status: 400 },
     );
   }

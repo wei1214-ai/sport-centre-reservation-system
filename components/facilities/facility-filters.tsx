@@ -56,6 +56,7 @@ export function FacilityFilters({
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search by name, type or location"
             aria-label="Search facilities"
+            maxLength={100}
             className="pl-9 pr-9"
             style={{ paddingLeft: "2.4rem", paddingRight: "2.4rem" }}
           />

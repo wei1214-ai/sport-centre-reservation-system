@@ -12,7 +12,7 @@ import {
   formatTimeOnly,
 } from "@/lib/format";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { facilitySchema, zodFieldErrors } from "@/lib/validators";
+import { facilitySchema, isRealCalendarDate, zodFieldErrors } from "@/lib/validators";
 
 /**
  * Facility management Server Actions.
@@ -27,18 +27,19 @@ const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/** Format + real-calendar check (rejects e.g. 2026-02-30 instead of rolling over). */
+const realDate = (message: string) =>
+  z.string().regex(DATE_RE, message).refine(isRealCalendarDate, message);
+
 const statusUpdateSchema = z
   .object({
     status: z.enum(FACILITY_STATUSES, "Select a valid status"),
-    maintenanceStart: z.string().regex(DATE_RE, "Choose a start date").optional(),
+    maintenanceStart: realDate("Choose a start date").optional(),
     maintenanceStartTime: z
       .string()
       .regex(TIME_RE, "Choose a start time")
       .optional(),
-    maintenanceEnd: z
-      .string()
-      .regex(DATE_RE, "Choose an end date")
-      .optional(),
+    maintenanceEnd: realDate("Choose an end date").optional(),
     maintenanceEndTime: z.string().regex(TIME_RE, "Choose an end time").optional(),
     maintenanceNote: z
       .string()

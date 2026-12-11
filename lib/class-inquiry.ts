@@ -11,7 +11,7 @@ import type { Database, InquiryStatus } from "@/types/database";
  * real class data, and hands anything it cannot answer to the trainer's inbox.
  */
 
-const MAX_QUESTION = 300;
+const MAX_QUESTION = 99;
 const UNKNOWN = /^unknown\b/i;
 
 export type ClassAnswer = {
@@ -253,7 +253,7 @@ export async function answerClassQuestion(input: {
   question: string;
 }): Promise<ClassAnswer> {
   const question = input.question.trim().slice(0, MAX_QUESTION);
-  if (question.length < 3) {
+  if (question.length < 1) {
     return { answer: null, escalated: false, unavailable: false };
   }
 

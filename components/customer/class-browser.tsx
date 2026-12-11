@@ -26,7 +26,7 @@ export async function ClassBrowser({
     <div className="grid gap-6">
       <form className="surface grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-5">
         <Field label="Search" className="lg:col-span-2">
-          <Input name="q" defaultValue={params.q ?? ""} placeholder="Class, sport or trainer" />
+          <Input name="q" defaultValue={params.q ?? ""} placeholder="Class, sport or trainer" maxLength={100} />
         </Field>
         <Field label="Sport">
           <NativeSelect name="sport" defaultValue={params.sport ?? ""}>

@@ -974,6 +974,20 @@ export async function addTrainerCertificateAction(input: {
   if (!url) {
     return failure("Upload a certificate file first.");
   }
+  if (url.length > 2048) {
+    return failure("Certificate link is too long.");
+  }
+
+  // Only accept files uploaded to this trainer's own storage folder.
+  const storageBase = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
+  if (
+    !storageBase ||
+    !url.startsWith(`${storageBase}/storage/v1/object/public/trainer-certificates/${ctx.trainer.id}/`)
+  ) {
+    return failure("Upload the certificate file again.", {
+      certificateUrl: "Upload the certificate file again.",
+    });
+  }
 
   const certificates = normalizeTrainerCertificates(ctx.trainer);
   if (certificates.some((c) => c.url === url)) {
