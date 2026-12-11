@@ -1,18 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Loader2, MessageSquareDot, MoreHorizontal } from "lucide-react";
+import { MessageSquareDot } from "lucide-react";
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Field, Textarea } from "@/components/ui/form-fields";
@@ -21,7 +14,7 @@ import { StatusPill } from "@/components/shared/status";
 import {
   markInquiryReadAction,
   replyToInquiryAction,
-  setInquiryStatusAction,
+  editCoachMessageAction,
 } from "@/lib/trainer-actions";
 import { useRefresh } from "@/lib/use-refresh";
 import { replySchema } from "@/lib/validators";
@@ -36,7 +29,14 @@ export type InquiryCardData = {
   inquiry_status: InquiryStatus;
   source: string;
   read_at: string | null;
-  messages: Array<{ role: string; text: string; createdAt: string | null }>;
+  messages: Array<{
+    id: string | null;
+    role: string;
+    text: string;
+    createdAt: string | null;
+    editedAt: string | null;
+    canEdit: boolean;
+  }>;
   created_at: string;
   replied_at: string | null;
   classTitle: string | null;
@@ -48,6 +48,8 @@ export function InquiryCard({ inquiry }: { inquiry: InquiryCardData }) {
   const { isRefreshing, refresh } = useRefresh();
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [draft, setDraft] = React.useState("");
 
   const form = useForm<{ reply: string }>({
     resolver: standardSchemaResolver(replySchema.omit({ inquiryId: true })),
@@ -58,13 +60,23 @@ export function InquiryCard({ inquiry }: { inquiry: InquiryCardData }) {
   const timeline = inquiry.messages?.length
     ? inquiry.messages
     : [
-        { role: "customer", text: inquiry.message, createdAt: inquiry.created_at },
+        {
+          id: null,
+          role: "customer",
+          text: inquiry.message,
+          createdAt: inquiry.created_at,
+          editedAt: null,
+          canEdit: false,
+        },
         ...(inquiry.reply
           ? [
               {
+                id: null,
                 role: inquiry.source === "ai" ? "assistant" : "coach",
                 text: inquiry.reply,
                 createdAt: inquiry.replied_at,
+                editedAt: null,
+                canEdit: false,
               },
             ]
           : []),
@@ -105,7 +117,6 @@ export function InquiryCard({ inquiry }: { inquiry: InquiryCardData }) {
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <StatusPill value={inquiry.inquiry_status} />
-          <InquiryStatusMenu inquiryId={inquiry.id} status={inquiry.inquiry_status} />
         </div>
       </div>
 
@@ -153,29 +164,95 @@ export function InquiryCard({ inquiry }: { inquiry: InquiryCardData }) {
                     key={`${m.role}-${idx}`}
                     className={`max-w-[85%] ${fromCustomer ? "ml-auto" : "mr-auto"}`}
                   >
+                    {editingId === m.id ? (
+                      <form
+                        className="grid gap-1.5"
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!m.id) return;
+                          setBusy(true);
+                          const res = await editCoachMessageAction(m.id, draft);
+                          setBusy(false);
+                          if (!res.ok) {
+                            toast.error(res.error ?? "Could not update this reply.");
+                            return;
+                          }
+                          toast.success("Reply updated");
+                          setEditingId(null);
+                          refresh();
+                        }}
+                      >
+                        <Textarea
+                          value={draft}
+                          onChange={(e) => setDraft(e.target.value)}
+                          maxLength={1000}
+                          autoFocus
+                          aria-label="Edit your reply"
+                        />
+                        <div className="flex justify-end gap-1.5">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-[0.68rem]"
+                            disabled={busy}
+                            onClick={() => setEditingId(null)}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="submit"
+                            size="sm"
+                            className="h-6 px-2 text-[0.68rem]"
+                            disabled={busy || !draft.trim()}
+                          >
+                            Save
+                          </Button>
+                        </div>
+                      </form>
+                    ) : (
+                      <div
+                        className={`rounded-lg px-3 py-2 text-[0.85rem] leading-relaxed ${
+                          fromCustomer
+                            ? "bg-brand text-white"
+                            : m.role === "assistant"
+                              ? "border border-line bg-page text-ink"
+                              : "border border-brand/20 bg-brand/10 text-ink"
+                        }`}
+                      >
+                        {m.text}
+                      </div>
+                    )}
                     <div
-                      className={`rounded-lg px-3 py-2 text-[0.85rem] leading-relaxed ${
-                        fromCustomer
-                          ? "bg-brand text-white"
+                      className={`mt-0.5 flex items-center gap-2 text-[0.62rem] text-subtle ${
+                        fromCustomer ? "justify-end" : ""
+                      }`}
+                    >
+                      <span>
+                        {fromCustomer
+                          ? inquiry.customerName
                           : m.role === "assistant"
-                            ? "border border-line bg-page text-ink"
-                            : "border border-brand/20 bg-brand/10 text-ink"
-                      }`}
-                    >
-                      {m.text}
+                            ? "Assistant"
+                            : "You (coach)"}
+                        {m.createdAt ? ` · ${formatDateTime(m.createdAt)}` : ""}
+                        {m.editedAt ? " · edited" : ""}
+                      </span>
+                      {!fromCustomer && m.role === "coach" && m.id && m.canEdit && editingId !== m.id ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          className="h-6 px-2 text-[0.62rem] font-medium text-brand hover:bg-brand/10"
+                          onClick={() => {
+                            setEditingId(m.id);
+                            setDraft(m.text);
+                          }}
+                        >
+                          Edit
+                        </Button>
+                      ) : null}
                     </div>
-                    <span
-                      className={`mt-0.5 block text-[0.62rem] text-subtle ${
-                        fromCustomer ? "text-right" : ""
-                      }`}
-                    >
-                      {fromCustomer
-                        ? inquiry.customerName
-                        : m.role === "assistant"
-                          ? "Assistant"
-                          : "You (coach)"}
-                      {m.createdAt ? ` · ${formatDateTime(m.createdAt)}` : ""}
-                    </span>
                   </div>
                 );
               })}
@@ -216,49 +293,3 @@ export function InquiryCard({ inquiry }: { inquiry: InquiryCardData }) {
   );
 }
 
-function InquiryStatusMenu({
-  inquiryId,
-  status,
-}: {
-  inquiryId: string;
-  status: InquiryStatus;
-}) {
-  const { isRefreshing, refresh } = useRefresh();
-  const [busy, setBusy] = React.useState(false);
-  const pending = busy || isRefreshing;
-
-  const run = async (next: InquiryStatus) => {
-    setBusy(true);
-    const res = await setInquiryStatusAction(inquiryId, next);
-    setBusy(false);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
-    }
-    toast.success(res.message ?? "Updated");
-    refresh();
-  };
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="iconSm" aria-label="Inquiry status" disabled={pending}>
-          {pending ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <MoreHorizontal className="size-4" />
-          )}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent>
-        <DropdownMenuLabel>Set status</DropdownMenuLabel>
-        <DropdownMenuItem active={status === "open"} onSelect={() => run("open")}>
-          Open
-        </DropdownMenuItem>
-        <DropdownMenuItem active={status === "closed"} onSelect={() => run("closed")}>
-          Closed
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}

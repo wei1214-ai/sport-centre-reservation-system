@@ -317,6 +317,7 @@ export interface Database {
           sender_id: string | null;
           body: string;
           created_at: string;
+          edited_at: string | null;
         };
         Insert: Partial<Omit<Database["public"]["Tables"]["inquiry_messages"]["Row"], "id" | "created_at">> & {
           inquiry_id: string;

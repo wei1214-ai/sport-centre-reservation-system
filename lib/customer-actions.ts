@@ -180,11 +180,78 @@ export async function markClassInquiriesReadAction(classId: string): Promise<Act
     .update({ customer_read_at: new Date().toISOString() })
     .eq("customer_id", profile.id)
     .eq("class_id", classId)
-    .not("reply", "is", null)
     .is("customer_read_at", null);
   if (error) return failure("Could not mark inquiries as read.");
 
   return success("Marked as read");
+}
+
+/**
+ * Edits one of the customer's own question messages, as long as nobody has
+ * replied to it yet (editing after a reply would strand the answer).
+ * The header question/subject are kept in sync.
+ */
+export async function editMyMessageAction(
+  messageId: string,
+  body: string,
+): Promise<ActionResult> {
+  const profile = await requireRole("customer");
+  const supabase = await createSupabaseServerClient();
+
+  const text = body.trim();
+  if (text.length < 1) return failure("Write a message.");
+  if (text.length >= 100) return failure("Keep your message under 100 characters.");
+
+  const { data: message } = await supabase
+    .schema("public")
+    .from("inquiry_messages")
+    .select("id, inquiry_id, sender_role, sender_id")
+    .eq("id", messageId)
+    .maybeSingle();
+  if (!message || message.sender_role !== "customer" || message.sender_id !== profile.id) {
+    return failure("Message not found.");
+  }
+
+  const { data: inquiry } = await supabase
+    .schema("public")
+    .from("class_inquiries")
+    .select("id, customer_id")
+    .eq("id", message.inquiry_id)
+    .maybeSingle();
+  if (!inquiry || inquiry.customer_id !== profile.id) return failure("Inquiry not found.");
+
+  const { data: reply } = await supabase
+    .schema("public")
+    .from("inquiry_messages")
+    .select("id")
+    .eq("inquiry_id", message.inquiry_id)
+    .in("sender_role", ["assistant", "coach"])
+    .limit(1)
+    .maybeSingle();
+  if (reply) {
+    return failure("This question already has a reply and can't be edited.");
+  }
+
+  const now = new Date().toISOString();
+  const { data: updated, error } = await supabase
+    .schema("public")
+    .from("inquiry_messages")
+    .update({ body: text, edited_at: now })
+    .eq("id", messageId)
+    .eq("sender_id", profile.id)
+    .select("id")
+    .maybeSingle();
+  if (error || !updated) return failure("Could not update this message.");
+
+  await supabase
+    .schema("public")
+    .from("class_inquiries")
+    .update({ message: text, subject: text.slice(0, 80) })
+    .eq("id", message.inquiry_id);
+
+  revalidatePath("/customer/inquiries");
+  revalidatePath("/customer/classes");
+  return success("Message updated");
 }
 
 /* ------------------------------ Delete account ----------------------------- */

@@ -42,11 +42,13 @@ export function InquiryBadge({
         open = first.count;
         if (first.error) open = (await query()).count;
       } else if (customerId) {
+        // Count conversations that actually have an assistant/coach reply
+        // (the legacy reply snapshot column is no longer written).
         const query = () =>
           base
-            .select("id", { count: "exact", head: true })
+            .select("id, inquiry_messages!inner(id)", { count: "exact", head: true })
             .eq("customer_id", customerId)
-            .not("reply", "is", null);
+            .in("inquiry_messages.sender_role", ["assistant", "coach"]);
         const first = await query().is("customer_read_at", null);
         open = first.count;
         if (first.error) open = (await query()).count;

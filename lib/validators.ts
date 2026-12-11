@@ -5,7 +5,6 @@ import {
   FACILITY_TYPES,
   FITNESS_LEVELS,
   GENDERS,
-  INQUIRY_STATUSES,
   SCHEDULE_BATCH_SIZE,
   SPORT_TYPES,
   USER_ROLES,
@@ -530,11 +529,6 @@ export const createClassWithSessionsSchema = classSchema.extend({
 export const replySchema = z.object({
   inquiryId: idString(),
   reply: z.string().trim().min(1, "Write a reply").max(1000, "Keep the reply under 1000 characters"),
-});
-
-export const inquiryStatusSchema = z.object({
-  inquiryId: idString(),
-  status: z.enum(INQUIRY_STATUSES),
 });
 
 export const trainerProfileSchema = z.object({

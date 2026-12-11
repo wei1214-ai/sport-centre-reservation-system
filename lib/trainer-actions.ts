@@ -8,7 +8,6 @@ import { failure, success, type ActionResult } from "@/lib/action-result";
 import {
   classSchema,
   createClassWithSessionsSchema,
-  inquiryStatusSchema,
   replySchema,
   sessionBatchSchema,
   trainerProfileSchema,
@@ -776,6 +775,60 @@ export async function markInquiryReadAction(inquiryId: string): Promise<ActionRe
   return success("Marked as read");
 }
 
+/**
+ * Edits one of the trainer's own coach replies in place (stamped with
+ * edited_at so the UI can show "(edited)"). The customer badge relights
+ * because customer_read_at is cleared again.
+ */
+export async function editCoachMessageAction(
+  messageId: string,
+  body: string,
+): Promise<ActionResult> {
+  const ctx = await requireTrainerRecord();
+  const supabase = ctx.supabase;
+
+  const text = body.trim();
+  if (text.length < 1) return failure("Write a reply first.");
+  if (text.length > 1000) return failure("Keep the reply under 1000 characters.");
+
+  const { data: message } = await supabase
+    .schema("public")
+    .from("inquiry_messages")
+    .select("id, inquiry_id, sender_role, sender_id")
+    .eq("id", messageId)
+    .maybeSingle();
+  if (!message || message.sender_role !== "coach" || message.sender_id !== ctx.profile.id) {
+    return failure("Message not found.");
+  }
+
+  const { data: inquiry } = await supabase
+    .schema("public")
+    .from("class_inquiries")
+    .select("id, trainer_id")
+    .eq("id", message.inquiry_id)
+    .maybeSingle();
+  if (!inquiry || inquiry.trainer_id !== ctx.trainer.id) return failure("Inquiry not found.");
+
+  const { data: updated, error } = await supabase
+    .schema("public")
+    .from("inquiry_messages")
+    .update({ body: text, edited_at: new Date().toISOString() })
+    .eq("id", messageId)
+    .eq("sender_id", ctx.profile.id)
+    .select("id")
+    .maybeSingle();
+  if (error || !updated) return failure(friendlyDb(error ?? { message: "not updated" }, "Message"));
+
+  await supabase
+    .schema("public")
+    .from("class_inquiries")
+    .update({ customer_read_at: null })
+    .eq("id", message.inquiry_id);
+
+  revalidatePath("/trainer/inquiries");
+  return success("Reply updated");
+}
+
 export async function replyToInquiryAction(
   inquiryId: string,
   reply: string,
@@ -814,6 +867,7 @@ export async function replyToInquiryAction(
   }
 
   // Header is only a status cache now: latest reply lives in the messages.
+  // Clear the customer read stamp so the new reply relights their badge.
   const { error } = await ctx.supabase
     .schema("public")
     .from("class_inquiries")
@@ -821,6 +875,7 @@ export async function replyToInquiryAction(
       replied_at: new Date().toISOString(),
       inquiry_status: "answered",
       source: "coach",
+      customer_read_at: null,
     })
     .eq("id", parsed.data.inquiryId);
   if (error) return failure(friendlyDb(error, "Reply"));
@@ -835,56 +890,6 @@ export async function replyToInquiryAction(
   revalidatePath("/trainer/inquiries");
   revalidatePath("/trainer");
   return success("Reply sent");
-}
-
-export async function setInquiryStatusAction(
-  inquiryId: string,
-  status: "open" | "answered" | "closed",
-): Promise<ActionResult> {
-  const ctx = await requireTrainerRecord();
-  const parsed = inquiryStatusSchema.safeParse({ inquiryId, status });
-  if (!parsed.success) return failure("Invalid status.");
-
-  if (parsed.data.status === "answered") {
-    const { data: existing } = await ctx.supabase
-      .schema("public")
-      .from("class_inquiries")
-      .select("reply")
-      .eq("id", parsed.data.inquiryId)
-      .eq("trainer_id", ctx.trainer.id)
-      .maybeSingle();
-    if (!existing) return failure("Inquiry not found.");
-
-    // Replies now live in inquiry_messages; the snapshot column is legacy.
-    let hasReply = !!existing.reply;
-    if (!hasReply) {
-      const { data: message } = await ctx.supabase
-        .schema("public")
-        .from("inquiry_messages")
-        .select("id")
-        .eq("inquiry_id", parsed.data.inquiryId)
-        .in("sender_role", ["assistant", "coach"])
-        .limit(1)
-        .maybeSingle();
-      hasReply = !!message;
-    }
-    if (!hasReply) {
-      return failure("Cannot mark as answered without a reply.");
-    }
-  }
-
-  const { data } = await ctx.supabase
-    .schema("public")
-    .from("class_inquiries")
-    .update({ inquiry_status: status })
-    .eq("id", parsed.data.inquiryId)
-    .eq("trainer_id", ctx.trainer.id)
-    .select("id")
-    .maybeSingle();
-  if (!data) return failure("Inquiry not found.");
-
-  revalidatePath("/trainer/inquiries");
-  return success("Inquiry updated");
 }
 
 /* --------------------------------- Profile -------------------------------- */

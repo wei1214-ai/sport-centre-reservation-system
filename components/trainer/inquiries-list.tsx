@@ -7,14 +7,12 @@ import { InquiryCard, type InquiryCardData } from "@/components/trainer/inquiry-
 export function InquiriesList({ inquiries }: { inquiries: InquiryCardData[] }) {
   const open = inquiries.filter((i) => i.inquiry_status === "open");
   const answered = inquiries.filter((i) => i.inquiry_status === "answered");
-  const closed = inquiries.filter((i) => i.inquiry_status === "closed");
 
   return (
     <Tabs defaultValue="open">
       <TabsList>
         <TabsTrigger value="open">Open ({open.length})</TabsTrigger>
         <TabsTrigger value="answered">Answered ({answered.length})</TabsTrigger>
-        <TabsTrigger value="closed">Closed ({closed.length})</TabsTrigger>
       </TabsList>
 
       <TabsContent value="open" className="grid gap-2.5">
@@ -33,13 +31,6 @@ export function InquiriesList({ inquiries }: { inquiries: InquiryCardData[] }) {
           answered.map((inquiry) => <InquiryCard key={inquiry.id} inquiry={inquiry} />)
         ) : (
           <EmptyState className="border-dashed" title="Nothing answered yet" />
-        )}
-      </TabsContent>
-      <TabsContent value="closed" className="grid gap-2.5">
-        {closed.length ? (
-          closed.map((inquiry) => <InquiryCard key={inquiry.id} inquiry={inquiry} />)
-        ) : (
-          <EmptyState className="border-dashed" title="No closed inquiries" />
         )}
       </TabsContent>
     </Tabs>

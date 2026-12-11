@@ -82,6 +82,7 @@ export default async function CustomerInquiriesPage() {
                         </div>
                         <span className="mt-0.5 block text-[0.62rem] text-subtle">
                           {m.role === "assistant" ? "Assistant" : "Coach"}
+                          {m.editedAt ? " · edited" : ""}
                         </span>
                       </div>
                     ))}

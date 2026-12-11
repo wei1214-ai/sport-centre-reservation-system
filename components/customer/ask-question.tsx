@@ -5,12 +5,19 @@ import { Loader2, Send, Sparkles, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form-fields";
-import { markClassInquiriesReadAction } from "@/lib/customer-actions";
+import {
+  editMyMessageAction,
+  markClassInquiriesReadAction,
+} from "@/lib/customer-actions";
 
 type Message = {
   id: string;
   role: "user" | "assistant" | "coach" | "system";
   text: string;
+  dbId?: string | null;
+  createdAt?: string | null;
+  editedAt?: string | null;
+  canEdit?: boolean;
 };
 
 const ESCALATED =
@@ -28,6 +35,8 @@ export function AskQuestion({ classId }: { classId: string }) {
   const [open, setOpen] = React.useState(false);
   const [question, setQuestion] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [draft, setDraft] = React.useState("");
   const [messages, setMessages] = React.useState<Message[]>([]);
   const listRef = React.useRef<HTMLDivElement>(null);
 
@@ -45,10 +54,19 @@ export function AskQuestion({ classId }: { classId: string }) {
 
     async function loadHistory() {
       let rows: Array<{
+        id: string;
+        createdAt: string;
         message: string;
         reply: string | null;
         source: string;
-        messages?: Array<{ role: string; text: string }>;
+        messages?: Array<{
+          id?: string | null;
+          role: string;
+          text: string;
+          createdAt: string | null;
+          editedAt?: string | null;
+          canEdit?: boolean;
+        }>;
       }> | null = null;
       try {
         const res = await fetch(`/api/class-inquiry?classId=${encodeURIComponent(classId)}`);
@@ -60,22 +78,32 @@ export function AskQuestion({ classId }: { classId: string }) {
 
       const msgs: Message[] = [];
       (rows ?? []).forEach((row) => {
-        msgs.push({ id: crypto.randomUUID(), role: "user", text: row.message });
-        const replies = row.messages?.filter((m) => m.role !== "customer");
-        if (replies?.length) {
-          replies.forEach((m) => {
+        if (row.messages?.length) {
+          row.messages.forEach((m) => {
             msgs.push({
               id: crypto.randomUUID(),
-              role: m.role === "assistant" ? "assistant" : "coach",
+              role: m.role === "customer" ? "user" : m.role === "assistant" ? "assistant" : "coach",
               text: m.text,
+              dbId: m.id ?? null,
+              createdAt: m.createdAt,
+              editedAt: m.editedAt ?? null,
+              canEdit: m.canEdit,
             });
           });
-        } else if (row.reply) {
+        } else {
           msgs.push({
             id: crypto.randomUUID(),
-            role: row.source === "ai" ? "assistant" : "coach",
-            text: row.reply,
+            role: "user",
+            text: row.message,
+            createdAt: row.createdAt,
           });
+          if (row.reply) {
+            msgs.push({
+              id: crypto.randomUUID(),
+              role: row.source === "ai" ? "assistant" : "coach",
+              text: row.reply,
+            });
+          }
         }
       });
       // Merge instead of replacing, so a question sent while this fetch was
@@ -118,7 +146,13 @@ export function AskQuestion({ classId }: { classId: string }) {
     const value = question.trim();
     if (value.length < 1 || loading) return;
 
-    const userMsg: Message = { id: crypto.randomUUID(), role: "user", text: value };
+    const userMsg: Message = {
+      id: crypto.randomUUID(),
+      role: "user",
+      text: value,
+      createdAt: new Date().toISOString(),
+      canEdit: true,
+    };
     setMessages((prev) => [...prev, userMsg]);
     setQuestion("");
     setLoading(true);
@@ -140,6 +174,7 @@ export function AskQuestion({ classId }: { classId: string }) {
         answer?: string | null;
         escalated?: boolean;
         unavailable?: boolean;
+        messageId?: string | null;
         error?: string;
       };
 
@@ -149,6 +184,21 @@ export function AskQuestion({ classId }: { classId: string }) {
           { id: crypto.randomUUID(), role: "system", text: data.error ?? "Something went wrong." },
         ]);
         return;
+      }
+
+      // Attach the persisted message id to the just-sent bubble so it can be edited.
+      if (data.messageId) {
+        const dbId = data.messageId;
+        setMessages((prev) => {
+          let patched = false;
+          return prev.map((m) => {
+            if (!patched && m.role === "user" && m.text === value && !m.dbId) {
+              patched = true;
+              return { ...m, dbId };
+            }
+            return m;
+          });
+        });
       }
 
       const answerText = typeof data.answer === "string" ? data.answer : null;
@@ -226,22 +276,107 @@ export function AskQuestion({ classId }: { classId: string }) {
                 key={m.id}
                 className={`max-w-[85%] ${m.role === "user" ? "ml-auto" : "mr-auto"}`}
               >
+                {editingId === m.id ? (
+                  <form
+                    className="grid gap-1.5"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!m.dbId) return;
+                      const res = await editMyMessageAction(m.dbId, draft);
+                      if (!res.ok) {
+                        setMessages((prev) => [
+                          ...prev,
+                          {
+                            id: crypto.randomUUID(),
+                            role: "system",
+                            text: res.error ?? "Could not update this message.",
+                          },
+                        ]);
+                        return;
+                      }
+                      setMessages((prev) =>
+                        prev.map((x) =>
+                          x.id === m.id
+                            ? { ...x, text: draft.trim(), editedAt: new Date().toISOString() }
+                            : x,
+                        ),
+                      );
+                      setEditingId(null);
+                    }}
+                  >
+                    <Input
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      maxLength={99}
+                      autoFocus
+                      aria-label="Edit your message"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-6 px-2 text-[0.68rem]"
+                        onClick={() => setEditingId(null)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        className="h-6 px-2 text-[0.68rem]"
+                        disabled={!draft.trim() || draft.trim().length >= 100}
+                      >
+                        Save
+                      </Button>
+                    </div>
+                  </form>
+                ) : (
+                  <div
+                    className={`rounded-lg px-3 py-2 text-[0.8rem] leading-relaxed ${
+                      m.role === "user"
+                        ? "bg-brand text-white"
+                        : m.role === "system"
+                          ? "bg-danger-soft text-danger"
+                          : m.role === "coach"
+                            ? "bg-brand/10 border border-brand/20 text-ink"
+                            : "bg-page border border-line text-ink"
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                )}
                 <div
-                  className={`rounded-lg px-3 py-2 text-[0.8rem] leading-relaxed ${
-                    m.role === "user"
-                      ? "bg-brand text-white"
-                      : m.role === "system"
-                        ? "bg-danger-soft text-danger"
-                        : m.role === "coach"
-                          ? "bg-brand/10 border border-brand/20 text-ink"
-                          : "bg-page border border-line text-ink"
+                  className={`mt-0.5 flex items-center gap-2 text-[0.62rem] text-subtle ${
+                    m.role === "user" ? "justify-end" : ""
                   }`}
                 >
-                  {m.text}
+                  <span>
+                    {m.role === "user"
+                      ? "You"
+                      : m.role === "assistant"
+                        ? "Assistant"
+                        : m.role === "coach"
+                          ? "Coach"
+                          : "Notice"}
+                    {m.editedAt ? " · edited" : ""}
+                  </span>
+                  {m.role === "user" && m.dbId && m.canEdit && editingId !== m.id ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={loading}
+                      className="h-6 px-2 text-[0.62rem] font-medium text-brand hover:bg-brand/10"
+                      onClick={() => {
+                        setEditingId(m.id);
+                        setDraft(m.text);
+                      }}
+                    >
+                      Edit
+                    </Button>
+                  ) : null}
                 </div>
-                <span className="text-[0.62rem] text-subtle block mt-0.5">
-                  {m.role === "user" ? "You" : m.role === "assistant" ? "Assistant" : m.role === "coach" ? "Coach" : "Notice"}
-                </span>
               </div>
             ))}
 

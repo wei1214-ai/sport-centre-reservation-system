@@ -17,13 +17,13 @@ export default async function InquiriesPage() {
     ? await supabase
         .schema("public")
         .from("inquiry_messages")
-        .select("inquiry_id, sender_role, body, created_at")
+        .select("id, inquiry_id, sender_role, body, created_at, edited_at")
         .in(
           "inquiry_id",
           inquiries.map((i) => i.id),
         )
         .order("created_at", { ascending: true })
-    : { data: [] as Array<{ inquiry_id: string; sender_role: string; body: string; created_at: string }> };
+    : { data: [] as Array<{ id: string; inquiry_id: string; sender_role: string; body: string; created_at: string; edited_at: string | null }> };
   const messagesByInquiry = new Map<string, NonNullable<typeof allMessages>>();
   for (const m of allMessages ?? []) {
     const list = messagesByInquiry.get(m.inquiry_id) ?? [];

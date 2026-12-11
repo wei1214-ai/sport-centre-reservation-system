@@ -21,14 +21,20 @@ export type ClassAnswer = {
   escalated: boolean;
   /** True when the model itself failed (no key / HTTP error / timeout). */
   unavailable: boolean;
+  /** Persisted customer message id, so the drawer can offer edit right away. */
+  messageId: string | null;
 };
 
 type Client = SupabaseClient<Database>;
 
 export type InquiryTimelineMessage = {
+  id: string | null;
   role: "customer" | "assistant" | "coach";
   text: string;
   createdAt: string | null;
+  editedAt: string | null;
+  /** Server-computed: the viewer may edit this message (own message, real row). */
+  canEdit: boolean;
 };
 
 /**
@@ -45,37 +51,68 @@ export function buildInquiryTimeline(
     created_at: string;
     replied_at: string | null;
   },
-  messages: Array<{ sender_role: string; body: string; created_at: string }> | undefined,
+  messages:
+    | Array<{
+        id?: string;
+        sender_role: string;
+        body: string;
+        created_at: string;
+        edited_at?: string | null;
+      }>
+    | undefined,
 ): InquiryTimelineMessage[] {
   if (messages?.length) {
-    const mapped = messages.map((m) => ({
-      role:
-        m.sender_role === "customer" || m.sender_role === "assistant"
-          ? m.sender_role
-          : "coach",
-      text: m.body,
-      createdAt: m.created_at,
-    })) as InquiryTimelineMessage[];
+    const mapped = messages.map((m) => {
+      const role =
+        m.sender_role === "customer" || m.sender_role === "assistant" ? m.sender_role : "coach";
+      return {
+        id: m.id ?? null,
+        role,
+        text: m.body,
+        createdAt: m.created_at,
+        editedAt: m.edited_at ?? null,
+        // Coach messages are editable by their sender; customer questions
+        // are decided below once we know whether a reply already exists.
+        canEdit: role === "coach" && !!m.id,
+      } satisfies InquiryTimelineMessage;
+    });
     // Rows written by the older hybrid code have replies but no customer row.
     if (!mapped.some((m) => m.role === "customer")) {
       mapped.unshift({
+        id: null,
         role: "customer",
         text: inquiry.message,
         createdAt: inquiry.created_at,
+        editedAt: null,
+        canEdit: false,
       });
+    } else if (!mapped.some((m) => m.role !== "customer")) {
+      // A question with no reply yet can still be reworded by its sender.
+      const customer = mapped.find((m) => m.role === "customer");
+      if (customer?.id) customer.canEdit = true;
     }
     return mapped;
   }
 
   // Pre-migration fallback: synthesise the thread from the snapshot columns.
   const timeline: InquiryTimelineMessage[] = [
-    { role: "customer", text: inquiry.message, createdAt: inquiry.created_at },
+    {
+      id: null,
+      role: "customer",
+      text: inquiry.message,
+      createdAt: inquiry.created_at,
+      editedAt: null,
+      canEdit: false,
+    },
   ];
   if (inquiry.reply) {
     timeline.push({
+      id: null,
       role: inquiry.source === "ai" ? "assistant" : "coach",
       text: inquiry.reply,
       createdAt: inquiry.replied_at,
+      editedAt: null,
+      canEdit: false,
     });
   }
   return timeline;
@@ -254,11 +291,11 @@ export async function answerClassQuestion(input: {
 }): Promise<ClassAnswer> {
   const question = input.question.trim().slice(0, MAX_QUESTION);
   if (question.length < 1) {
-    return { answer: null, escalated: false, unavailable: false };
+    return { answer: null, escalated: false, unavailable: false, messageId: null };
   }
 
   const loaded = await loadFacts(input.supabase, input.classId, input.customerId);
-  if (!loaded) return { answer: null, escalated: false, unavailable: false };
+  if (!loaded) return { answer: null, escalated: false, unavailable: false, messageId: null };
 
   const prompt = `You are the class assistant for Unity Sportsplex, a sports centre in Malaysia.
 Answer the customer's question using ONLY the FACTS below.
@@ -280,13 +317,14 @@ ${question}`;
   // A model/network failure is not the coach's problem: tell the customer to
   // retry instead of silently escalating into the trainer's inbox.
   if (gemini.failed) {
-    return { answer: null, escalated: false, unavailable: true };
+    return { answer: null, escalated: false, unavailable: true, messageId: null };
   }
   const answer = gemini.text;
   // Service-role writes bypass customer RLS for the inquiry insert.
   const writer = getSupabaseAdminClient() ?? input.supabase;
   if (answer && !UNKNOWN.test(answer)) {
     // Persist the AI answer so the customer can revisit it in Inquiries.
+    let customerMessageId: string | null = null;
     try {
       const { data: saved } = await writer
         .schema("public")
@@ -306,24 +344,29 @@ ${question}`;
         .maybeSingle();
       if (saved) {
         try {
-          await writer.schema("public").from("inquiry_messages").insert([
-            {
-              inquiry_id: saved.id,
-              sender_role: "customer",
-              sender_id: input.customerId,
-              body: question,
-            },
-            {
-              inquiry_id: saved.id,
-              sender_role: "assistant",
-              sender_id: null,
-              body: answer,
-            },
-          ]);
+          const { data: inserted } = await writer
+            .schema("public")
+            .from("inquiry_messages")
+            .insert([
+              {
+                inquiry_id: saved.id,
+                sender_role: "customer",
+                sender_id: input.customerId,
+                body: question,
+              },
+              {
+                inquiry_id: saved.id,
+                sender_role: "assistant",
+                sender_id: null,
+                body: answer,
+              },
+            ])
+            .select("id");
+          customerMessageId = inserted?.[0]?.id ?? null;
         } catch {}
       }
     } catch {}
-    return { answer, escalated: false, unavailable: false };
+    return { answer, escalated: false, unavailable: false, messageId: customerMessageId };
   }
 
   // Could not answer (or the model failed): hand it to the trainer's inbox.
@@ -339,7 +382,7 @@ ${question}`;
     .eq("inquiry_status", "open")
     .limit(1)
     .maybeSingle();
-  if (existing) return { answer: null, escalated: true, unavailable: false };
+  if (existing) return { answer: null, escalated: true, unavailable: false, messageId: null };
 
   const { data: saved, error } = await writer
     .schema("public")
@@ -356,18 +399,25 @@ ${question}`;
     .select("id")
     .maybeSingle();
 
+  let customerMessageId: string | null = null;
   if (saved) {
     try {
-      await writer.schema("public").from("inquiry_messages").insert({
-        inquiry_id: saved.id,
-        sender_role: "customer",
-        sender_id: input.customerId,
-        body: question,
-      });
+      const { data: inserted } = await writer
+        .schema("public")
+        .from("inquiry_messages")
+        .insert({
+          inquiry_id: saved.id,
+          sender_role: "customer",
+          sender_id: input.customerId,
+          body: question,
+        })
+        .select("id")
+        .maybeSingle();
+      customerMessageId = inserted?.id ?? null;
     } catch {}
   }
 
-  return { answer: null, escalated: !error, unavailable: false };
+  return { answer: null, escalated: !error, unavailable: false, messageId: customerMessageId };
 }
 
 export type MyInquiry = {
@@ -407,7 +457,7 @@ export async function listMyInquiries(
     supabase
       .schema("public")
       .from("inquiry_messages")
-      .select("inquiry_id, sender_role, body, created_at")
+      .select("id, inquiry_id, sender_role, body, created_at, edited_at")
       .in(
         "inquiry_id",
         rows.map((row) => row.id),
