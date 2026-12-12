@@ -73,7 +73,10 @@ export function buildInquiryTimeline(
         editedAt: m.edited_at ?? null,
         // Coach messages are editable by their sender; customer questions
         // are decided below once we know whether a reply already exists.
-        canEdit: role === "coach" && !!m.id,
+        canEdit:
+          role === "coach" &&
+          !!m.id &&
+          Date.now() - new Date(m.created_at).getTime() <= 2 * 60 * 1000,
       } satisfies InquiryTimelineMessage;
     });
     // Rows written by the older hybrid code have replies but no customer row.

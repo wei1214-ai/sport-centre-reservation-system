@@ -1,18 +1,16 @@
-import { requireTrainerRecord, listTrainerClasses, listTrainerSessions } from "@/lib/trainer";
+import { requireTrainerRecord, listTrainerSessions } from "@/lib/trainer";
 import { listMyBookings, todayLocal } from "@/lib/booking";
-import { PageHeader, Pill } from "@/components/ui/primitives";
+import { PageHeader } from "@/components/ui/primitives";
 import { TimetableView, type TimetableEntry } from "@/components/customer/timetable-view";
-import { SessionDialog } from "@/components/trainer/session-dialogs";
 
 export const metadata = { title: "Timetable" };
 
 export default async function TrainerTimetablePage() {
   const { profile, trainer, supabase } = await requireTrainerRecord();
 
-  const [sessions, bookings, classes, facilities] = await Promise.all([
+  const [sessions, bookings, facilities] = await Promise.all([
     listTrainerSessions(supabase, trainer.id),
     listMyBookings(supabase, profile.id),
-    listTrainerClasses(supabase, trainer.id),
     supabase
       .schema("public")
       .from("facilities")
@@ -48,30 +46,11 @@ export default async function TrainerTimetablePage() {
     reference: b.booking_reference,
   }));
 
-  const facilityOptions = (facilities.data ?? [])
-    .filter((f) => f.status === "available")
-    .map((f) => ({ id: f.id, name: f.name, capacity: f.capacity, hourlyRate: f.hourly_rate }));
-  const activeClasses = classes
-    .filter((c) => c.status === "active")
-    .map((c) => ({ id: c.id, title: c.title, status: c.status, monthlyFee: c.fee }));
-
   return (
     <div className="grid gap-6">
       <PageHeader
         title="Timetable"
         subtitle="Your class sessions and facility bookings by week or month. Select an item for details."
-        slot={
-          activeClasses.length ? (
-            <SessionDialog
-              mode="create"
-              classes={activeClasses}
-              facilities={facilityOptions}
-              triggerLabel="Schedule sessions"
-            />
-          ) : (
-            <Pill tone="neutral">Create a class first</Pill>
-          )
-        }
       />
       <TimetableView items={[...sessionEntries, ...bookingEntries]} today={todayLocal()} />
     </div>

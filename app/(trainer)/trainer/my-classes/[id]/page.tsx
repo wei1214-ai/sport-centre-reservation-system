@@ -6,9 +6,7 @@ import { StatusPill } from "@/components/shared/status";
 import { formatPrice } from "@/lib/utils";
 import { formatDayLabel, formatTimeOnly, perSessionPrice } from "@/lib/format";
 import { ClassDialog, type ClassFormValues } from "@/components/trainer/class-dialogs";
-import { SessionDialog } from "@/components/trainer/session-dialogs";
 import { CancelClassButton } from "@/components/trainer/cancel-class-button";
-import { listAvailableFacilities } from "@/lib/trainer";
 
 export const metadata = { title: "Class details" };
 
@@ -51,10 +49,7 @@ export default async function ClassDetailPage({
     enrollmentRes.data?.map((e) => e.customer_id) ?? [],
   );
 
-  const [sessions, facilities] = await Promise.all([
-    listTrainerSessions(supabase, trainer.id, "upcoming", cls.id),
-    listAvailableFacilities(supabase),
-  ]);
+  const sessions = await listTrainerSessions(supabase, trainer.id, "upcoming", cls.id);
   const classSessions = sessions.slice(0, 5);
 
   return (
@@ -75,21 +70,6 @@ export default async function ClassDetailPage({
         </div>
         <div className="flex items-center gap-2">
           <CancelClassButton classId={cls.id} classTitle={cls.title} status={cls.status} />
-          {cls.status === "active" ? (
-          <SessionDialog
-            mode="create"
-            classes={[{
-              id: cls.id,
-              title: cls.title,
-              status: cls.status,
-              monthlyFee: cls.fee,
-            }]}
-            facilities={facilities.map((f) => ({ id: f.id, name: f.name, capacity: f.capacity, hourlyRate: f.hourly_rate }))}
-            defaultClassId={cls.id}
-            triggerLabel="Schedule sessions"
-            triggerSize="sm"
-          />
-          ) : null}
           <ClassDialog
             mode="edit"
             existing={{
@@ -178,8 +158,7 @@ export default async function ClassDetailPage({
           <EmptyState
             className="border-dashed"
             title="No upcoming sessions"
-            description="Schedule the next session to keep this class running."
-            action={<SessionDialog mode="create" classes={[{ id: cls.id, title: cls.title, status: cls.status, monthlyFee: cls.fee }]} facilities={facilities.map((f) => ({ id: f.id, name: f.name, capacity: f.capacity, hourlyRate: f.hourly_rate }))} defaultClassId={cls.id} triggerLabel="Schedule sessions" triggerSize="sm" />}
+            description="Sessions are booked when the class is created."
           />
         )}
       </section>

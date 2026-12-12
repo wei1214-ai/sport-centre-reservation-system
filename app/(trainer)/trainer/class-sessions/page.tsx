@@ -1,7 +1,6 @@
 import { requireTrainerRecord, listTrainerSessions, listTrainerClasses } from "@/lib/trainer";
-import { PageHeader, EmptyState, Pill } from "@/components/ui/primitives";
+import { PageHeader, EmptyState } from "@/components/ui/primitives";
 import { ClassSessionsList, type SessionRowData } from "@/components/trainer/class-sessions-list";
-import { SessionDialog } from "@/components/trainer/session-dialogs";
 
 export const metadata = { title: "Class sessions" };
 
@@ -60,14 +59,7 @@ export default async function ClassSessionsPage() {
     <div className="grid gap-7">
       <PageHeader
         title="Class sessions"
-        subtitle="Sessions reserve their facility — conflicts with bookings and maintenance are rejected server-side."
-        slot={
-          activeClasses.length ? (
-            <SessionDialog mode="create" classes={activeClasses} facilities={facilityOptions} triggerLabel="Schedule sessions" />
-          ) : (
-            <Pill tone="neutral">Create a class first</Pill>
-          )
-        }
+        subtitle="Sessions booked when each class is created."
       />
 
       {classes.length ? (
@@ -76,7 +68,7 @@ export default async function ClassSessionsPage() {
         <EmptyState
           className="border-dashed"
           title="No classes yet"
-          description="Create a class under My Classes, then schedule its sessions here."
+          description="Create a class under My Classes — its 4 sessions are booked then."
         />
       )}
     </div>

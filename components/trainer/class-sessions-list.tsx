@@ -7,7 +7,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs-d
 import { EmptyState } from "@/components/ui/primitives";
 import { StatusPill } from "@/components/shared/status";
 import { SessionRowActions } from "@/components/trainer/session-row-actions";
-import { SessionDialog } from "@/components/trainer/session-dialogs";
 import { formatDayLabel, formatTimeOnly } from "@/lib/format";
 
 export type SessionRowData = {
@@ -85,10 +84,9 @@ export function ClassSessionsList({
       title="No upcoming sessions"
       description={
         classOptions.length
-          ? "Schedule the next session when the class is ready to run."
-          : "Create a class first, then schedule its sessions."
+          ? "Sessions are booked when a class is created."
+          : "Create a class first — its sessions are booked then."
       }
-      action={<SessionDialog mode="create" classes={classOptions} facilities={facilities} triggerLabel="Schedule sessions" triggerSize="sm" />}
     />
   );
 

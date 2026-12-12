@@ -9,7 +9,6 @@ import {
   classSchema,
   createClassWithSessionsSchema,
   replySchema,
-  sessionBatchSchema,
   trainerProfileSchema,
   zodFieldErrors,
 } from "@/lib/validators";
@@ -579,7 +578,7 @@ async function createSessionsForClass(
   ctx: TrainerContext,
   classId: string,
   facilityId: string,
-  inputOccurrences: z.infer<typeof sessionBatchSchema>["occurrences"],
+  inputOccurrences: z.infer<typeof createClassWithSessionsSchema>["occurrences"],
 ): Promise<{ created: string[]; skipped: string[]; total: number }> {
   // Deduplicate by date (keep the first entry), then sort chronologically.
   const byDate = new Map<string, (typeof inputOccurrences)[number]>();
@@ -621,40 +620,6 @@ async function createSessionsForClass(
   }
 
   return { created, skipped, total: occurrences.length };
-}
-
-export async function createSessionBatchAction(
-  input: z.input<typeof sessionBatchSchema>,
-): Promise<ActionResult> {
-  const ctx = await requireTrainerRecord();
-  const parsed = sessionBatchSchema.safeParse(input);
-  if (!parsed.success) {
-    return failure("Check the form fields.", zodFieldErrors(parsed.error));
-  }
-  const values = parsed.data;
-
-  const { created, skipped, total } = await createSessionsForClass(
-    ctx,
-    values.classId,
-    values.facilityId,
-    values.occurrences,
-  );
-
-  if (!created.length) {
-    return failure(
-      `No sessions were created.${skipped.length ? ` ${skipped.slice(0, 2).join("; ")}.` : ""}`,
-    );
-  }
-
-  revalidateTrainerViews();
-  revalidatePath(`/trainer/my-classes/${values.classId}`);
-
-  const note = skipped.length
-    ? ` Skipped ${skipped.length}: ${skipped.slice(0, 2).join("; ")}${
-        skipped.length > 2 ? ` +${skipped.length - 2} more` : ""
-      }.`
-    : "";
-  return success(`Created ${created.length} of ${total} sessions.${note}`);
 }
 
 export async function cancelSessionAction(sessionId: string): Promise<ActionResult> {
@@ -791,7 +756,7 @@ export async function editCoachMessageAction(
   const { data: message } = await supabase
     .schema("public")
     .from("inquiry_messages")
-    .select("id, inquiry_id, sender_role, sender_id")
+    .select("id, inquiry_id, sender_role, sender_id, created_at")
     .eq("id", messageId)
     .maybeSingle();
   if (!message || message.sender_role !== "coach" || message.sender_id !== ctx.profile.id) {
@@ -805,6 +770,12 @@ export async function editCoachMessageAction(
     .eq("id", message.inquiry_id)
     .maybeSingle();
   if (!inquiry || inquiry.trainer_id !== ctx.trainer.id) return failure("Inquiry not found.");
+
+  // Coach replies can only be edited within 2 minutes of sending.
+  const ageMs = Date.now() - new Date(message.created_at).getTime();
+  if (!Number.isFinite(ageMs) || ageMs > 2 * 60 * 1000) {
+    return failure("Replies can only be edited within 2 minutes of sending.");
+  }
 
   const { data: updated, error } = await supabase
     .schema("public")
