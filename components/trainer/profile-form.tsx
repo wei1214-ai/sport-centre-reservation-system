@@ -64,19 +64,33 @@ export function TrainerProfileForm({ initial }: { initial: TrainerProfileFormVal
             {...form.register("phone")}
           />
         </Field>
-        <Field label="Specialization" hint="e.g. Badminton & Fitness">
-          <Input {...form.register("specialization")} />
+        <Field
+          label="Specialization"
+          hint="e.g. Badminton & Fitness"
+          error={form.formState.errors.specialization?.message}
+        >
+          <Input
+            data-error={!!form.formState.errors.specialization}
+            {...form.register("specialization")}
+          />
         </Field>
         <Field label="Experience (years)" error={form.formState.errors.experienceYears?.message}>
           <Input
             type="number"
-            min={0}
+            step="any"
             data-error={!!form.formState.errors.experienceYears}
             {...form.register("experienceYears")}
           />
         </Field>
-        <Field label="Qualifications" className="sm:col-span-2">
-          <Input {...form.register("qualifications")} />
+        <Field
+          label="Qualifications"
+          className="sm:col-span-2"
+          error={form.formState.errors.qualifications?.message}
+        >
+          <Input
+            data-error={!!form.formState.errors.qualifications}
+            {...form.register("qualifications")}
+          />
         </Field>
         <Field label="Contact email" error={form.formState.errors.contactEmail?.message}>
           <Input
@@ -92,8 +106,16 @@ export function TrainerProfileForm({ initial }: { initial: TrainerProfileFormVal
             {...form.register("contactPhone")}
           />
         </Field>
-        <Field label="Bio" className="sm:col-span-2">
-          <Textarea placeholder="Short introduction shown to customers." {...form.register("bio")} />
+        <Field
+          label="Bio"
+          className="sm:col-span-2"
+          error={form.formState.errors.bio?.message}
+        >
+          <Textarea
+            placeholder="Short introduction shown to customers."
+            data-error={!!form.formState.errors.bio}
+            {...form.register("bio")}
+          />
         </Field>
       </div>
 
