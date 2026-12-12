@@ -311,12 +311,12 @@ const walkInSchema = z.object({
     .string()
     .trim()
     .min(1, "Enter the customer's name")
-    .max(50, "Name is too long")
+    .max(50, "Name must not exceed 50 characters")
     .refine((v) => /[\p{L}]/u.test(v), "Name must contain at least one letter"),
   phone: z
     .string()
     .trim()
-    .max(20, "Phone number is too long")
+    .max(20, "Phone number must not exceed 20 characters")
     .refine(isValidMalaysianPhone, "Enter a valid Malaysian mobile number"),
   ic: z
     .string()

@@ -200,7 +200,7 @@ export async function editMyMessageAction(
 
   const text = body.trim();
   if (text.length < 1) return failure("Write a message.");
-  if (text.length >= 100) return failure("Keep your message under 100 characters.");
+  if (text.length >= 100) return failure("Message must not exceed 99 characters.");
 
   const { data: message } = await supabase
     .schema("public")

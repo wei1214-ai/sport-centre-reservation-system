@@ -115,7 +115,7 @@ export function CertificateUpload({
             return;
           }
           if (file.size > MAX_CERTIFICATE_BYTES) {
-            toast.error("Choose a file under 10 MB.");
+            toast.error("File must not exceed 10 MB.");
             return;
           }
           void uploadCertificate(file);

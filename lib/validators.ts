@@ -25,7 +25,7 @@ export const passwordSchema = z
   .string()
   .min(8, "Use at least 8 characters")
   // bcrypt only uses the first 72 BYTES, so cap by byte length, not chars.
-  .refine((value) => new TextEncoder().encode(value).length <= 72, "Password is too long");
+  .refine((value) => new TextEncoder().encode(value).length <= 72, "Password must not exceed 72 bytes");
 
 export const roleSchema = z.enum(USER_ROLES);
 
@@ -40,8 +40,8 @@ const ADMIN_EMAIL_MESSAGE = `Administrator accounts must use a @${ADMIN_EMAIL_DO
 
 export const loginSchema = z
   .object({
-    email: z.string().trim().min(1, "Email is required").max(254, "Email is too long").email("Enter a valid email"),
-    password: z.string().min(1, "Password is required").max(256, "Password is too long"),
+    email: z.string().trim().min(1, "Email is required").max(254, "Email must not exceed 254 characters").email("Enter a valid email"),
+    password: z.string().min(1, "Password is required").max(256, "Password must not exceed 256 characters"),
     role: roleSchema,
   })
   .refine((data) => data.role !== "admin" || isAdminEmail(data.email), {
@@ -112,14 +112,14 @@ function personName(message = "Enter your full name") {
     .string()
     .trim()
     .min(1, message)
-    .max(50, "Name is too long")
+    .max(50, "Name must not exceed 50 characters")
     .refine((value) => /[\p{L}]/u.test(value), "Name must contain at least one letter");
 }
 
 export const registerSchema = z
   .object({
     fullName: personName(),
-    email: z.string().trim().min(1, "Email is required").max(254, "Email is too long").email("Enter a valid email"),
+    email: z.string().trim().min(1, "Email is required").max(254, "Email must not exceed 254 characters").email("Enter a valid email"),
     phone: z
       .string()
       .trim()
@@ -145,7 +145,7 @@ export const registerSchema = z
   });
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().min(1, "Email is required").max(254, "Email is too long").email("Enter a valid email"),
+  email: z.string().trim().min(1, "Email is required").max(254, "Email must not exceed 254 characters").email("Enter a valid email"),
 });
 
 export const resetPasswordSchema = z
@@ -171,12 +171,12 @@ export const customerProfileSchema = z.object({
     .string()
     .trim()
     .min(1, "Contact email is required")
-    .max(254, "Email is too long")
+    .max(254, "Email must not exceed 254 characters")
     .email("Enter a valid email"),
   phone: z
     .string()
     .trim()
-    .max(20, "Phone number is too long")
+    .max(20, "Phone number must not exceed 20 characters")
     .refine(
       (value) => value === "" || isValidMalaysianPhone(value),
       "Enter a valid Malaysian phone number",
@@ -203,12 +203,12 @@ export const adminProfileSchema = z.object({
     .string()
     .trim()
     .min(1, "Contact email is required")
-    .max(254, "Email is too long")
+    .max(254, "Email must not exceed 254 characters")
     .email("Enter a valid email"),
   phone: z
     .string()
     .trim()
-    .max(20, "Phone number is too long")
+    .max(20, "Phone number must not exceed 20 characters")
     .refine(
       (value) => value === "" || isValidMalaysianPhone(value),
       "Enter a valid Malaysian phone number",
@@ -235,26 +235,26 @@ export const customerFitnessSchema = z.object({
   fitnessGoals: z
     .string()
     .trim()
-    .max(1000, "Keep your goals under 1000 characters")
+    .max(1000, "Fitness goals must not exceed 1000 characters")
     .optional()
     .or(z.literal("")),
   medicalConditions: z
     .string()
     .trim()
-    .max(1000, "Keep medical notes under 1000 characters")
+    .max(1000, "Medical conditions must not exceed 1000 characters")
     .optional()
     .or(z.literal("")),
   emergencyContactName: z
     .string()
     .trim()
-    .max(50, "Contact name is too long")
+    .max(50, "Contact name must not exceed 50 characters")
     .refine((value) => value === "" || /[\p{L}]/u.test(value), "Contact name must contain at least one letter")
     .optional()
     .or(z.literal("")),
   emergencyContactPhone: z
     .string()
     .trim()
-    .max(20, "Phone number is too long")
+    .max(20, "Phone number must not exceed 20 characters")
     .refine(
       (value) => value === "" || isValidMalaysianPhone(value),
       "Enter a valid Malaysian phone number",
@@ -265,7 +265,7 @@ export const customerFitnessSchema = z.object({
 
 export const changePasswordSchema = z
   .object({
-    currentPassword: z.string().min(1, "Enter your current password").max(256, "Password is too long"),
+    currentPassword: z.string().min(1, "Enter your current password").max(256, "Password must not exceed 256 characters"),
     password: passwordSchema,
     confirmPassword: z.string().min(1, "Confirm your new password"),
   })
@@ -300,7 +300,7 @@ export const accountStatusSchema = z
     reason: z
       .string()
       .trim()
-      .max(300, "Keep the reason under 300 characters"),
+      .max(300, "Reason must not exceed 300 characters"),
   })
   .superRefine((value, ctx) => {
     if (!value.active && value.reason.length < 3) {
@@ -328,31 +328,31 @@ export const facilitySchema = z
       .string()
       .trim()
       .min(1, "Enter the facility name")
-      .max(50, "Facility name is too long")
+      .max(50, "Facility name must not exceed 50 characters")
       .refine((value) => /[\p{L}]/u.test(value), "Facility name must contain at least one letter"),
     facilityType: z
       .string()
       .trim()
       .min(1, "Select or enter a facility type")
-      .max(80, "Facility type is too long")
+      .max(80, "Facility type must not exceed 80 characters")
       .refine((value) => /[\p{L}]/u.test(value), "Facility type must contain at least one letter"),
     description: z
       .string()
       .trim()
-      .max(600, "Keep the description under 600 characters")
+      .max(600, "Description must not exceed 600 characters")
       .optional()
       .or(z.literal("")),
     location: z
       .string()
       .trim()
-      .max(120, "Location is too long")
+      .max(120, "Location must not exceed 120 characters")
       .optional()
       .or(z.literal("")),
     capacity: z.coerce
       .number()
       .int("Capacity must be a whole number")
       .min(1, "Capacity must be at least 1")
-      .max(5000, "Capacity is too large"),
+      .max(5000, "Capacity must not exceed 5000"),
     hourlyRate: z.preprocess(
       // A blank input must not silently become 0: the field is required.
       (value) =>
@@ -360,7 +360,7 @@ export const facilitySchema = z
       z.coerce
         .number({ error: "Price per hour is required" })
         .positive("Price per hour must be greater than 0")
-        .max(100000, "Price per hour is too large"),
+        .max(100000, "Price per hour must not exceed 100000"),
     ),
     openingTime: facilityTimeSchema,
     closingTime: facilityTimeSchema,
@@ -371,7 +371,7 @@ export const facilitySchema = z
     imageUrl: z
       .string()
       .trim()
-      .max(2048, "The photo link is too long")
+      .max(2048, "The photo link must not exceed 2048 characters")
       .optional()
       .or(z.literal("")),
   })
@@ -399,18 +399,18 @@ export function facilityTypeOptions(current?: string | null): string[] {
 /* ---------------- Trainer module schemas ---------------- */
 
 export const classSchema = z.object({
-  title: z.string().trim().min(1, "Title is required").max(120, "Title is too long"),
+  title: z.string().trim().min(1, "Title is required").max(120, "Title must not exceed 120 characters"),
   sportType: z.enum(SPORT_TYPES, "Select a sport"),
   description: z
     .string()
     .trim()
-    .max(600, "Keep the description under 600 characters")
+    .max(600, "Description must not exceed 600 characters")
     .optional()
     .or(z.literal("")),
   faqNotes: z
     .string()
     .trim()
-    .max(600, "Keep the FAQ under 600 characters")
+    .max(600, "FAQ notes must not exceed 600 characters")
     .optional()
     .or(z.literal("")),
   difficulty: z.enum(CLASS_DIFFICULTIES, "Select a difficulty level"),
@@ -425,7 +425,7 @@ export const classSchema = z.object({
     z.coerce
       .number({ error: "Monthly fee is required" })
       .min(0, "Monthly fee cannot be negative")
-      .max(100000, "Monthly fee is too large"),
+      .max(100000, "Monthly fee must not exceed 100000"),
   ),
 });
 
@@ -528,7 +528,7 @@ export const createClassWithSessionsSchema = classSchema.extend({
 
 export const replySchema = z.object({
   inquiryId: idString(),
-  reply: z.string().trim().min(1, "Write a reply").max(1000, "Keep the reply under 1000 characters"),
+  reply: z.string().trim().min(1, "Write a reply").max(1000, "Reply must not exceed 1000 characters"),
 });
 
 export const trainerProfileSchema = z.object({
@@ -536,34 +536,49 @@ export const trainerProfileSchema = z.object({
   phone: z
     .string()
     .trim()
-    .max(20, "Phone number is too long")
+    .max(20, "Phone number must not exceed 20 characters")
     .refine(
       (value) => value === "" || isValidMalaysianPhone(value),
       "Enter a valid Malaysian mobile number",
     )
     .optional()
     .or(z.literal("")),
-  specialization: z.string().trim().max(120).optional().or(z.literal("")),
-  qualifications: z.string().trim().max(200).optional().or(z.literal("")),
+  specialization: z
+    .string()
+    .trim()
+    .max(120, "Specialization must not exceed 120 characters")
+    .optional()
+    .or(z.literal("")),
+  qualifications: z
+    .string()
+    .trim()
+    .max(200, "Qualifications must not exceed 200 characters")
+    .optional()
+    .or(z.literal("")),
   experienceYears: z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     z.coerce
       .number({ error: "Experience is required" })
-      .int("Whole years only")
-      .min(0, "Cannot be negative")
-      .max(60, "Experience is too large"),
+      .int("Experience must be a whole number")
+      .min(0, "Experience cannot be negative")
+      .max(60, "Experience must not exceed 60 years"),
   ),
-  bio: z.string().trim().max(600).optional().or(z.literal("")),
+  bio: z
+    .string()
+    .trim()
+    .max(600, "Bio must not exceed 600 characters")
+    .optional()
+    .or(z.literal("")),
   contactEmail: z
     .string()
     .trim()
-    .max(254, "Email is too long")
+    .max(254, "Email must not exceed 254 characters")
     .email("Enter a valid email")
     .or(z.literal("")),
   contactPhone: z
     .string()
     .trim()
-    .max(20, "Phone number is too long")
+    .max(20, "Phone number must not exceed 20 characters")
     .refine(
       (value) => value === "" || isValidMalaysianPhone(value),
       "Enter a valid Malaysian mobile number",

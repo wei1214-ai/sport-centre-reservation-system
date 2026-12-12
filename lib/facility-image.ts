@@ -32,7 +32,7 @@ export function validateFacilityImage(file: File): string | null {
     return "That file is empty. Choose another image.";
   }
   if (file.size > FACILITY_IMAGE_MAX_BYTES) {
-    return "Choose an image under 5 MB.";
+    return "Image must not exceed 5 MB.";
   }
   return null;
 }
@@ -116,7 +116,7 @@ function friendlyStorageError(message: string): string {
     return "Only administrators can upload facility photos.";
   }
   if (text.includes("too large") || text.includes("maximum allowed size")) {
-    return "Choose an image under 5 MB.";
+    return "Image must not exceed 5 MB.";
   }
   if (text.includes("mime") || text.includes("content type")) {
     return "Use a JPG, PNG or WebP image.";

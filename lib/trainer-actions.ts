@@ -49,10 +49,7 @@ function friendlyDb(error: { message: string; code?: string }, entity: string) {
   if (msg.includes("violates foreign key constraint")) {
     return `${entity} references a missing record.`;
   }
-  if (msg.includes("violates check constraint")) {
-    return `The database rejected the data: ${msg}`;
-  }
-  return `${entity} could not be saved: ${msg}`;
+  return `${entity} could not be saved. Please try again.`;
 }
 
 async function notifyCustomer(
@@ -789,7 +786,7 @@ export async function editCoachMessageAction(
 
   const text = body.trim();
   if (text.length < 1) return failure("Write a reply first.");
-  if (text.length > 1000) return failure("Keep the reply under 1000 characters.");
+  if (text.length > 1000) return failure("Reply must not exceed 1000 characters.");
 
   const { data: message } = await supabase
     .schema("public")
@@ -974,13 +971,15 @@ export async function addTrainerCertificateAction(input: {
     return failure("Enter the certificate name.", { certificateName: "Enter the certificate name." });
   }
   if (name.length > 120) {
-    return failure("Certificate name is too long.", { certificateName: "Keep it under 120 characters." });
+    return failure("Certificate name must not exceed 120 characters.", {
+      certificateName: "Certificate name must not exceed 120 characters.",
+    });
   }
   if (!url) {
     return failure("Upload a certificate file first.");
   }
   if (url.length > 2048) {
-    return failure("Certificate link is too long.");
+    return failure("Certificate link must not exceed 2048 characters.");
   }
 
   // Only accept files uploaded to this trainer's own storage folder.

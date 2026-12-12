@@ -44,13 +44,13 @@ const statusUpdateSchema = z
     maintenanceNote: z
       .string()
       .trim()
-      .max(200, "Keep the note under 200 characters")
+      .max(200, "Maintenance note must not exceed 200 characters")
       .optional()
       .or(z.literal("")),
     unavailableReason: z
       .string()
       .trim()
-      .max(200, "Keep the reason under 200 characters")
+      .max(200, "Unavailable reason must not exceed 200 characters")
       .optional()
       .or(z.literal("")),
   })

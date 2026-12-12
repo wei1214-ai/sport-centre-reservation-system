@@ -66,7 +66,7 @@ export const trainingPlanSchema = z
     notes: z
       .string()
       .trim()
-      .max(300, "Keep your note under 300 characters")
+      .max(300, "Notes must not exceed 300 characters")
       .optional()
       .or(z.literal("")),
   })
