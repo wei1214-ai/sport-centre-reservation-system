@@ -25,7 +25,7 @@ export const passwordSchema = z
   .string()
   .min(8, "Use at least 8 characters")
   // bcrypt only uses the first 72 BYTES, so cap by byte length, not chars.
-  .refine((value) => new TextEncoder().encode(value).length <= 72, "Password must not exceed 72 bytes");
+  .refine((value) => new TextEncoder().encode(value).length <= 72, "Password must not exceed 72 characters");
 
 export const roleSchema = z.enum(USER_ROLES);
 

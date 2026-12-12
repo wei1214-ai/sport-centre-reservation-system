@@ -20,7 +20,7 @@ export function Input({ className, type = "text", ...props }: React.ComponentPro
 export const PasswordInput = React.forwardRef<
   HTMLInputElement,
   React.ComponentProps<"input">
->(function PasswordInput({ className, ...props }, ref) {
+>(function PasswordInput({ className, style, ...props }, ref) {
   const [visible, setVisible] = React.useState(false);
   return (
     <span className="relative block min-w-0">
@@ -28,6 +28,7 @@ export const PasswordInput = React.forwardRef<
         ref={ref}
         type={visible ? "text" : "password"}
         className={cn("pr-10", className)}
+        style={{ paddingRight: "2.75rem", ...style }}
         {...props}
       />
       <button
